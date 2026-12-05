@@ -2,7 +2,7 @@
  "id": "7DJLINjuWNN45nSB3i6dol",
  "name": "PRISMA PRODUCTIONS",
  "url": "https://open.spotify.com/playlist/7DJLINjuWNN45nSB3i6dol",
- "count": 51,
+ "count": 52,
  "tracks": [
   {
    "id": "12eX8LSLEBlyOeOBAfVCtY",
@@ -23,6 +23,13 @@
    "title": "así era nuestro amor",
    "artists": "Cris Moné",
    "duration": 161,
+   "explicit": false
+  },
+  {
+   "id": "5KHgQ5NbeQsM5jpI8Arq9g",
+   "title": "coming home",
+   "artists": "Mena Labib",
+   "duration": 148,
    "explicit": false
   },
   {

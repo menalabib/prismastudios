@@ -1,0 +1,123 @@
+import { lineAt } from "../lyrics/timeline";
+import { LOOP_FADE } from "../presets";
+import { BAND_COUNT } from "../types";
+import type { FeatureTrack, Frame, FrameFeatures, Lyrics, Preset, Range, StyleParams } from "../types";
+
+/** Everything that decides how a frame looks, apart from its time. */
+export interface Scene {
+  track: FeatureTrack;
+  beats: number[];        // at the tempo in use (see beatsAtTempo)
+  lyrics: Lyrics | null;
+  preset: Preset;
+  range: Range;
+  params: StyleParams;
+  title: string;
+  artist: string;
+  cover: CanvasImageSource | null;
+}
+
+const PULSE_DECAY = 0.16; // seconds for the beat pulse to fall to 1/e
+const PEAK_LOOKBACK = 0.5; // seconds of history for peak caps
+const PEAK_GRAVITY = 2.2;  // peak-cap fall, in full-heights per second squared
+
+function clamp(x: number, lo: number, hi: number): number {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
+function smoothstep(x: number): number {
+  const c = clamp(x, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+/** Last index with beats[i] <= t, or -1. */
+function beatIndexAt(beats: number[], t: number): number {
+  let lo = 0, hi = beats.length - 1, found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (beats[mid] <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return found;
+}
+
+function pulseAt(beats: number[], t: number): { pulse: number; beatPhase: number } {
+  const i = beatIndexAt(beats, t);
+  if (i < 0) return { pulse: 0, beatPhase: 0 };
+  const since = t - beats[i];
+  const interval = i + 1 < beats.length ? beats[i + 1] - beats[i] : i > 0 ? beats[i] - beats[i - 1] : 0.5;
+  return { pulse: Math.exp(-since / PULSE_DECAY), beatPhase: clamp(since / interval, 0, 1) };
+}
+
+/** Each bin's highest recent value, falling under gravity since it was reached. */
+function peaksAt(track: FeatureTrack, pos: number, current: Float32Array): Float32Array {
+  const peaks = Float32Array.from(current);
+  const lookback = Math.round(PEAK_LOOKBACK * track.fps);
+  const base = Math.floor(pos);
+  for (let k = 1; k <= lookback && base - k >= 0; k++) {
+    const age = (pos - (base - k)) / track.fps;
+    const fall = 0.5 * PEAK_GRAVITY * age * age;
+    const row = (base - k) * track.bins;
+    for (let b = 0; b < track.bins; b++) {
+      const v = track.spectrum[row + b] - fall;
+      if (v > peaks[b]) peaks[b] = v;
+    }
+  }
+  return peaks;
+}
+
+/** Features at song time t, interpolated between analysis frames. */
+export function featuresAt(track: FeatureTrack, beats: number[], t: number): FrameFeatures {
+  const pos = clamp(t * track.fps, 0, track.frameCount - 1);
+  const i0 = Math.floor(pos);
+  const i1 = Math.min(i0 + 1, track.frameCount - 1);
+  const f = pos - i0;
+  const mix = (a: Float32Array) => a[i0] * (1 - f) + a[i1] * f;
+  const spectrum = new Float32Array(track.bins);
+  for (let b = 0; b < track.bins; b++) {
+    spectrum[b] = track.spectrum[i0 * track.bins + b] * (1 - f) + track.spectrum[i1 * track.bins + b] * f;
+  }
+  const bands: number[] = [];
+  for (let b = 0; b < BAND_COUNT; b++) bands.push(mix(track.bands[b]));
+  return { level: mix(track.level), bands, spectrum, peaks: peaksAt(track, pos, spectrum), ...pulseAt(beats, t) };
+}
+
+function blend(a: FrameFeatures, b: FrameFeatures, w: number): FrameFeatures {
+  const lerp = (x: number, y: number) => x + (y - x) * w;
+  const spectrum = new Float32Array(a.spectrum.length);
+  const peaks = new Float32Array(a.peaks.length);
+  for (let i = 0; i < spectrum.length; i++) {
+    spectrum[i] = lerp(a.spectrum[i], b.spectrum[i]);
+    peaks[i] = lerp(a.peaks[i], b.peaks[i]);
+  }
+  return {
+    level: lerp(a.level, b.level),
+    bands: a.bands.map((v, i) => lerp(v, b.bands[i])),
+    spectrum,
+    peaks,
+    pulse: lerp(a.pulse, b.pulse),
+    beatPhase: w < 0.5 ? a.beatPhase : b.beatPhase,
+  };
+}
+
+/** The frame at index within the scene's range; a pure function of its inputs. */
+export function buildFrame(scene: Scene, index: number): Frame {
+  const { track, beats, preset, range } = scene;
+  const duration = range.end - range.start;
+  const local = index / preset.fps;
+  const t = range.start + local;
+  let features = featuresAt(track, beats, t);
+  if (preset.loop) {
+    // Over the last LOOP_FADE seconds, lean toward the audio just before the loop
+    // start, so the final frame matches frame 0.
+    const w = smoothstep((local - (duration - LOOP_FADE)) / LOOP_FADE);
+    if (w > 0) features = blend(features, featuresAt(track, beats, t - duration), w);
+  }
+  const showLyrics = preset.text && scene.params.showLyrics !== false && scene.lyrics !== null;
+  return {
+    index, t, local, duration,
+    width: preset.width, height: preset.height, safeArea: preset.safeArea,
+    preset, features,
+    lyric: showLyrics ? lineAt(scene.lyrics!, t) : null,
+    title: scene.title, artist: scene.artist, cover: scene.cover,
+    params: scene.params,
+  };
+}

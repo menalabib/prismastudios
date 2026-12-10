@@ -1,0 +1,115 @@
+/** Per-video-frame audio features plus event times; produced once per song by analysis. */
+export interface FeatureTrack {
+  fps: number;
+  frameCount: number;          // ceil(duration * fps)
+  duration: number;            // seconds
+  sampleRate: number;
+  rms: Float32Array;           // raw linear RMS per frame
+  bandEnergy: Float32Array[];  // BAND_COUNT arrays of raw energy per frame
+  level: Float32Array;         // 0..1 loudness per frame, normalised to the song
+  bands: Float32Array[];       // BAND_COUNT arrays, 0..1 per band, normalised to the song
+  bins: number;
+  spectrum: Float32Array;      // frameCount * bins, 0..1, attack/release smoothed
+  onsets: number[];            // seconds
+  beats: number[];             // seconds
+  bpm: number;
+  peaks: Float32Array;         // waveform overview for the UI
+}
+
+export const BAND_COUNT = 6;
+export const BAND_EDGES = [20, 150, 400, 1000, 3000, 8000, 16000] as const;
+
+/** One lyric line; an empty text is an instrumental gap that clears the screen. */
+export interface LyricLine {
+  time: number;
+  text: string;
+}
+
+export interface Lyrics {
+  lines: LyricLine[];
+  title?: string;
+  artist?: string;
+}
+
+export interface ActiveLyric {
+  index: number;
+  text: string;
+  next: string | null;
+  progress: number; // 0..1 across the line
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type PresetId = "reels" | "youtube" | "canvas";
+
+export interface Preset {
+  id: PresetId;
+  label: string;
+  width: number;
+  height: number;
+  fps: number;
+  audio: boolean;
+  text: boolean;      // title/artist/lyrics allowed
+  intro: boolean;     // intro/outro animation
+  loop: boolean;      // seamless loop (Canvas)
+  minDuration: number;
+  maxDuration: number; // Infinity for full song
+  safeArea: Rect;     // in pixels
+}
+
+/** Features for one video frame, after section and loop handling. */
+export interface FrameFeatures {
+  level: number;
+  bands: number[];       // BAND_COUNT, 0..1
+  spectrum: Float32Array; // bins, 0..1
+  peaks: Float32Array;    // bins, 0..1: recent maxima falling under gravity, for peak caps
+  pulse: number;         // 0..1, peaks on a beat and decays
+  beatPhase: number;     // 0..1 position between beats
+}
+
+export type StyleParams = Record<string, number | boolean>;
+
+export interface Frame {
+  index: number;      // frame index within the exported range
+  t: number;          // song time, seconds
+  local: number;      // seconds since range start
+  duration: number;   // range length, seconds
+  width: number;
+  height: number;
+  safeArea: Rect;
+  preset: Preset;
+  features: FrameFeatures;
+  lyric: ActiveLyric | null;
+  title: string;
+  artist: string;
+  cover: CanvasImageSource | null;
+  params: StyleParams;
+}
+
+export interface ParamSpec {
+  key: string;
+  label: string;
+  kind: "range" | "toggle" | "choice";
+  min?: number;
+  max?: number;
+  step?: number;
+  choices?: number[];
+  default: number | boolean;
+}
+
+export interface Style {
+  id: string;
+  name: string;
+  params: ParamSpec[];
+  draw(ctx: CanvasRenderingContext2D, frame: Frame): void;
+}
+
+export interface Range {
+  start: number; // seconds
+  end: number;
+}

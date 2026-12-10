@@ -7,7 +7,7 @@ import { parseLrc, serializeLrc } from "./lyrics/lrc";
 import { lineAt } from "./lyrics/timeline";
 import { TapSync } from "./lyrics/tapsync";
 import {
-  PRESET_IDS, barStarts, beatsAtTempo, frameCountFor, getPreset, loudestStart, snapCanvasRange, validateRange,
+  CANVAS_MAX, CANVAS_MIN, PRESET_IDS, barStarts, beatsAtTempo, frameCountFor, getPreset, loudestStart, snapCanvasRange, validateRange,
 } from "./presets";
 import { buildFrame, type Scene } from "./render/frame";
 import { STYLES, defaultParams, getStyle } from "./styles";
@@ -53,6 +53,7 @@ const player = new Player();
 const preview = $<HTMLCanvasElement>("#preview");
 const pctx = preview.getContext("2d", { alpha: false })!;
 let exportAbort: AbortController | null = null;
+let lastHighlight = -2;
 
 /* ---------- derived values ---------- */
 
@@ -111,6 +112,7 @@ async function loadSong(file: File): Promise<void> {
   try {
     toast(`Analysing ${file.name}…`);
     player.pause();
+    const hadSong = state.track !== null;
     const song = await decodeSong(await file.arrayBuffer());
     await ensureFonts();
     const track = analyze(song.mono, song.buffer.sampleRate, { fps: 30 });
@@ -120,12 +122,21 @@ async function loadSong(file: File): Promise<void> {
     state.bpm = Math.round(track.bpm * 10) / 10 || 120;
     state.beatOne = track.beats[0] ?? 0;
     state.beatsPerBar = 4;
+    const saved = restore(file.name, track.duration);
+    if (!saved && hadSong) {
+      // A different song starts clean; artist, cover and style carry over.
+      state.title = "";
+      state.tap = new TapSync([]);
+      state.selected = -1;
+      $<HTMLTextAreaElement>("#lyrics-text").value = "";
+    }
+    if (!saved && state.tap.rows.length === 0) state.tap = tapFrom(rowsFromText(), []);
     state.title ||= file.name.replace(/\.[^.]+$/, "").replace(/\s*[-_]\s*(final|master|mix|v\d+).*$/i, "");
     defaultRanges();
     player.setBuffer(song.buffer);
-    const saved = restore(file.name, track.duration);
     if (saved) {
       await applyProject(saved);
+      renderStyles();
       toast("Restored your lyrics and settings for this song.");
     } else {
       toast(`${track.bpm ? `${track.bpm.toFixed(1)} BPM · ` : ""}${fmt(track.duration, false)} — ready.`);
@@ -188,9 +199,13 @@ function project(): Project | null {
   };
 }
 
+let warnedStorage = false;
 function save(): void {
   const p = project();
-  if (p) autosave(p);
+  if (p && !autosave(p) && !warnedStorage) {
+    warnedStorage = true;
+    toast("The browser's storage is full, so this song won't restore itself. Use Save project to keep your work.", true);
+  }
 }
 
 async function applyProject(p: Project): Promise<void> {
@@ -301,9 +316,14 @@ function togglePlay(): void {
     const range = rangeFor(state.preset);
     const t = player.time;
     const from = state.preset !== "youtube" && (t < range.start - 0.05 || t >= range.end - 0.05) ? range.start : t;
-    player.play(from);
+    player.play(t >= state.track.duration - 0.05 ? 0 : from, playRate());
   }
   updatePlayButton();
+}
+
+/** Playback speed: the chosen sync speed while syncing lyrics, otherwise normal. */
+function playRate(): number {
+  return state.syncing ? Number($<HTMLSelectElement>("#sync-rate").value) : 1;
 }
 
 /* ---------- waveform ---------- */
@@ -320,10 +340,10 @@ function waveLines(): WaveLine[] {
 
 const wave = new Waveform($<HTMLCanvasElement>("#wave"), {
   seek(t) { player.seek(t); },
-  range(r, done) {
+  range(r, done, edge) {
     if (state.preset === "youtube") return;
     if (state.preset === "canvas" && done) {
-      state.ranges.canvas = snapCanvasRange(r.start, bars()) ?? r;
+      state.ranges.canvas = (edge === "end" ? snapCanvasEnd(state.ranges.canvas.start, r.end) : snapCanvasRange(r.start, bars())) ?? state.ranges.canvas;
     } else {
       state.ranges[state.preset] = r;
     }
@@ -355,7 +375,11 @@ function rowsFromText(): string[] {
 }
 
 function onLyricsEdited(): void {
-  state.tap = tapFrom(rowsFromText(), state.tap.timings);
+  // Timings stay on the rows above the first changed row; rows from there on need syncing again.
+  const rows = rowsFromText(), old = state.tap.rows;
+  let same = 0;
+  while (same < rows.length && same < old.length && rows[same] === old[same]) same++;
+  state.tap = tapFrom(rows, state.tap.timings.slice(0, same));
   renderLines();
   save();
 }
@@ -382,10 +406,10 @@ function renderLines(): void {
   ($("#lrc-export") as HTMLButtonElement).disabled = times.length === 0;
   $("#sync-start").textContent = state.syncing ? "Stop syncing" : times.length ? "Sync again" : "Tap to sync";
   $("#sync-banner").hidden = !state.syncing;
-  $("#sync-next").textContent = state.syncing ? (rows[state.tap.index] ?? "All lines synced ✓") || "(break)" : "";
+  $("#sync-next").textContent = state.syncing ? (state.tap.done ? "All lines synced ✓ — Esc to finish, ⌫ to redo the last" : rows[state.tap.index] || "(break)") : "";
+  lastHighlight = -2;
 }
 
-let lastHighlight = -2;
 function highlightLines(t: number): void {
   const l = lyrics();
   const active = l ? lineAt(l, t) : null;
@@ -399,7 +423,7 @@ function selectLine(i: number, play = true): void {
   state.selected = i;
   renderLines();
   const time = state.tap.timings[i];
-  if (time !== undefined && play) player.play(Math.max(0, time - 1));
+  if (time !== undefined && play) player.play(Math.max(0, time - 1), playRate());
   updatePlayButton();
 }
 
@@ -410,7 +434,7 @@ function startSync(): void {
   state.syncing = true;
   state.selected = -1;
   $("[data-tab=lyrics]").click();
-  player.play(0, Number($<HTMLSelectElement>("#sync-rate").value));
+  player.play(0, playRate());
   updatePlayButton();
   renderLines();
 }
@@ -500,12 +524,15 @@ function renderStyles(): void {
   }));
 }
 
+let exportNoteGeneration = 0;
 async function refreshExport(): Promise<void> {
+  const generation = ++exportNoteGeneration;
   const note = $("#export-note");
   const one = $<HTMLButtonElement>("#export"), all = $<HTMLButtonElement>("#export-all");
   if (!state.track) { note.textContent = "Load a song to export."; one.disabled = all.disabled = true; return; }
   const p = preset();
   const problem = validateRange(p, rangeFor(state.preset), state.track.duration) ?? (await exportSupport(p));
+  if (generation !== exportNoteGeneration) return;
   const frames = frameCountFor(p, rangeFor(state.preset));
   note.textContent = problem ?? `${p.width}×${p.height}, ${p.fps} fps, ${frames} frames${p.audio ? ", with sound" : ", silent loop"}.`;
   one.disabled = !!problem;
@@ -525,6 +552,13 @@ function refreshAll(): void {
   $<HTMLSelectElement>("#beats-per-bar").value = String(state.beatsPerBar);
   $<HTMLSelectElement>("#yt-fps").value = String(state.youtubeFps);
   ($("#save-project") as HTMLButtonElement).disabled = !state.track;
+}
+
+/** Canvas loop from start to the whole bar nearest end, kept within 3–8 s. */
+function snapCanvasEnd(start: number, end: number): Range | null {
+  const b = bars().filter((x) => x - start >= CANVAS_MIN - 1e-6 && x - start <= CANVAS_MAX + 1e-6);
+  if (!b.length) return null;
+  return { start, end: b.reduce((best, x) => (Math.abs(x - end) < Math.abs(best - end) ? x : best), b[0]) };
 }
 
 function resnapCanvas(): void {
@@ -586,6 +620,7 @@ function dropZone(zone: HTMLElement, input: HTMLInputElement, accept: (f: File) 
   zone.addEventListener("dragleave", () => zone.classList.remove("over"));
   zone.addEventListener("drop", (e) => {
     e.preventDefault();
+    e.stopPropagation();
     zone.classList.remove("over");
     const f = e.dataTransfer?.files[0];
     if (f && accept(f)) use(f);
@@ -708,14 +743,15 @@ $<HTMLInputElement>("#open-project").addEventListener("change", async (e) => {
 const typing = (el: EventTarget | null) => el instanceof HTMLInputElement && el.type !== "checkbox" && el.type !== "range" || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
 
 document.addEventListener("keydown", (e) => {
+  if (exportAbort) return;
   if (e.key === "Escape" && state.syncing) { stopSync(); return; }
   if (typing(e.target) || e.metaKey || e.ctrlKey) return;
   if (e.code === "Space") {
     e.preventDefault();
+    if (e.repeat) return;
     if (state.syncing) {
       state.tap.tap(player.time);
-      if (state.tap.done) stopSync();
-      else renderLines();
+      renderLines();
     } else togglePlay();
   } else if (e.key === "Backspace" && state.syncing) {
     e.preventDefault();

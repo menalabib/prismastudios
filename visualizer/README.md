@@ -1,0 +1,52 @@
+# Prisma Visualizer
+
+Turns a song into audio-reactive videos in the Prisma Studios look:
+
+| Format | Size | Length | Sound |
+|---|---|---|---|
+| Reels / TikTok | 1080×1920, 30 fps | a section you choose (default 30 s, up to 90 s) | yes |
+| YouTube | 1920×1080, 30 or 60 fps | the whole song | yes |
+| Spotify Canvas | 1080×1920, 30 fps | a 3–8 s loop of whole bars | none |
+
+Everything runs in the browser on your Mac; nothing is uploaded. Export needs **Google Chrome on macOS** (WebCodecs H.264 + AAC).
+
+## Run it
+
+```sh
+cd visualizer
+npm install
+npm run dev
+```
+
+Then open http://localhost:5179 in Chrome.
+
+## Use it
+
+1. **Song** — drop a WAV, MP3 or M4A. Title, artist and cover art are optional. The app finds the tempo and the loudest 30 s for Reels.
+2. **Lyrics** (optional) — paste one line per row (an empty row is an instrumental break), press **Tap to sync**, and press **Space** as each line starts. **⌫** undoes the last tap, **Esc** stops. Afterwards, click a line to hear it, use **← / →** to nudge it 50 ms (**Shift** for 10 ms), or drag its block under the waveform. `.lrc` files import and export.
+3. **Format** — pick Reels, YouTube or Canvas. Drag the white handles on the waveform to choose the section. For Canvas, the loop snaps to bars; if they feel off, put the playhead on a downbeat and press **Beat 1 here**, or fix the tempo with **÷2 / ×2**.
+4. **Style** — Prisma Spectrum, with kick pulse, glow, grain, bar count, peak caps, particles, and show/hide for the cover, title and lyrics.
+5. **Export** — one format, or all three. Files download as `Title - Format.mp4`.
+
+Your work on each song saves itself in the browser and comes back when you drop the same file again. **Save project** writes a `.prisma.json` you can open later or on another machine (drop the song first).
+
+## Develop
+
+| Command | What it does |
+|---|---|
+| `npm test` | Unit tests (Vitest): analysis, lyrics, presets, loop seam |
+| `npm run e2e` | Browser tests (Playwright, your installed Chrome): determinism, beat reactivity, loop seam, golden frames, and a full export of every format checked with ffprobe |
+| `npm run e2e -- --update-snapshots` | Re-record the golden frames after an intended change to the look |
+| `npm run stills -- <song.wav> [--preset reels\|youtube\|canvas] [--times 12,45] [--cover img] [--lrc file] [--sheet]` | Renders PNG stills in Node to `out/stills`, for checking the look without a browser |
+| `npm run build` | Type-check and build static files to `dist/` |
+
+### Layout
+
+- `src/analysis/` — FFT, bands, spectrum, onsets, tempo, beats → a `FeatureTrack` per song
+- `src/lyrics/` — LRC parsing and writing, the active line at a time, tap-sync
+- `src/presets.ts` — formats, safe areas, section rules, Canvas bar snapping
+- `src/render/frame.ts` — everything a style needs for one frame; a pure function of the song, settings and time
+- `src/styles/` — style plugins; `prism.ts` is Prisma Spectrum. A new style is a `Style` object added to `styles/index.ts`
+- `src/export/encode.ts` — renders every frame and encodes the MP4 (Mediabunny)
+- `src/ui/`, `src/main.ts`, `index.html` — the app
+- `harness.html`, `src/harness.ts` — a test page the browser tests drive

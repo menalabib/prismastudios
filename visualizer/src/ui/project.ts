@@ -24,11 +24,13 @@ function key(name: string, duration: number): string {
   return `prisma-viz:${name}:${duration.toFixed(1)}`;
 }
 
-export function autosave(p: Project): void {
+/** Saves the project in the browser; false when storage is full or blocked. */
+export function autosave(p: Project): boolean {
   try {
     localStorage.setItem(key(p.song.name, p.song.duration), JSON.stringify(p));
+    return true;
   } catch {
-    // Storage full or blocked: the explicit Save project still works.
+    return false;
   }
 }
 
@@ -48,7 +50,7 @@ export function parseProject(json: string): Project {
 }
 
 /** Downscaled JPEG of an image, to keep project files small. */
-export async function coverDataUrl(image: ImageBitmap, max = 1200): Promise<string> {
+export async function coverDataUrl(image: ImageBitmap, max = 800): Promise<string> {
   const scale = Math.min(1, max / Math.max(image.width, image.height));
   const canvas = new OffscreenCanvas(Math.round(image.width * scale), Math.round(image.height * scale));
   canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);

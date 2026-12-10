@@ -18,10 +18,11 @@ export class Player {
     return this.node !== null;
   }
 
-  /** Song time in seconds. */
+  /** Song time being heard now, in seconds: the rendering position less the output latency. */
   get time(): number {
     if (!this.node || !this.ctx) return this.offset;
-    return this.offset + (this.ctx.currentTime - this.startedAt) * this.rate;
+    const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0;
+    return this.offset + Math.max(0, this.ctx.currentTime - this.startedAt - latency) * this.rate;
   }
 
   play(from: number, rate = 1): void {

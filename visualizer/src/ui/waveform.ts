@@ -19,7 +19,7 @@ export interface WaveModel {
 
 export interface WaveHandlers {
   seek(t: number): void;
-  range(r: Range, done: boolean): void;
+  range(r: Range, done: boolean, edge: "start" | "end" | "move"): void;
   moveLine(index: number, t: number, done: boolean): void;
   pickLine(index: number): void;
 }
@@ -29,8 +29,8 @@ const HANDLE = 8;
 
 type Drag =
   | { kind: "seek" }
-  | { kind: "start" | "end"; }
-  | { kind: "move"; from: number; range: Range; moved: boolean }
+  | { kind: "start" | "end"; last?: Range }
+  | { kind: "move"; from: number; range: Range; moved: boolean; last?: Range }
   | { kind: "line"; index: number; from: number; time: number; moved: boolean };
 
 /** Song overview: waveform, playhead, section handles and draggable lyric blocks. */
@@ -102,14 +102,14 @@ export class Waveform {
     const x = this.localX(e);
     const d = this.drag;
     if (d.kind === "seek") this.on.seek(this.t(x));
-    else if (d.kind === "start" && m.range) this.on.range({ start: Math.min(this.t(x), m.range.end - 0.5), end: m.range.end }, false);
-    else if (d.kind === "end" && m.range) this.on.range({ start: m.range.start, end: Math.max(this.t(x), m.range.start + 0.5) }, false);
+    else if (d.kind === "start" && m.range) this.on.range((d.last = { start: Math.min(this.t(x), m.range.end - 0.5), end: m.range.end }), false, "start");
+    else if (d.kind === "end" && m.range) this.on.range((d.last = { start: m.range.start, end: Math.max(this.t(x), m.range.start + 0.5) }), false, "end");
     else if (d.kind === "move") {
       if (Math.abs(x - d.from) > 3) d.moved = true;
       if (!d.moved) return;
       const len = d.range.end - d.range.start;
       const start = Math.max(0, Math.min(m.duration - len, d.range.start + this.t(x) - this.t(d.from)));
-      this.on.range({ start, end: start + len }, false);
+      this.on.range((d.last = { start, end: start + len }), false, "move");
     } else if (d.kind === "line") {
       if (Math.abs(x - d.from) > 3) d.moved = true;
       if (d.moved) this.on.moveLine(d.index, Math.max(0, d.time + this.t(x) - this.t(d.from)), false);
@@ -122,9 +122,9 @@ export class Waveform {
     const m = this.model;
     if (!d || !m) return;
     const x = this.localX(e);
-    if ((d.kind === "start" || d.kind === "end") && m.range) this.on.range(m.range, true);
+    if ((d.kind === "start" || d.kind === "end") && (d.last ?? m.range)) this.on.range(d.last ?? m.range!, true, d.kind);
     if (d.kind === "move") {
-      if (d.moved && m.range) this.on.range(m.range, true);
+      if (d.moved && (d.last ?? m.range)) this.on.range(d.last ?? m.range!, true, "move");
       else this.on.seek(this.t(x));
     }
     if (d.kind === "line" && d.moved) this.on.moveLine(d.index, Math.max(0, d.time + this.t(x) - this.t(d.from)), true);

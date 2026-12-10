@@ -65,19 +65,22 @@ export async function exportVideo({ scene, style, audio, onProgress, signal }: E
     output.addAudioTrack(sound);
   }
   await output.start();
-  if (sound && audio) await sound.add(sliceAudio(audio, range.start, range.end));
-  const total = frameCountFor(preset, range);
-  for (let i = 0; i < total; i++) {
-    if (signal?.aborted) {
-      await output.cancel();
-      throw new DOMException("Export cancelled", "AbortError");
+  try {
+    if (sound && audio) await sound.add(sliceAudio(audio, range.start, range.end));
+    const total = frameCountFor(preset, range);
+    for (let i = 0; i < total; i++) {
+      if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
+      style.draw(ctx, buildFrame(scene, i));
+      await video.add(i / preset.fps, 1 / preset.fps);
+      onProgress?.(i + 1, total);
     }
-    style.draw(ctx, buildFrame(scene, i));
-    await video.add(i / preset.fps, 1 / preset.fps);
-    onProgress?.(i + 1, total);
+    video.close();
+    sound?.close();
+    await output.finalize();
+  } catch (e) {
+    // Release the encoders, whatever went wrong.
+    await output.cancel().catch(() => {});
+    throw e;
   }
-  video.close();
-  sound?.close();
-  await output.finalize();
   return new Blob([target.buffer!], { type: "video/mp4" });
 }

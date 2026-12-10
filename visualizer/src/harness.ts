@@ -53,6 +53,20 @@ const viz = {
     await useSong(await decodeSong(data), fps);
     return viz.info();
   },
+  /** Loads a song from a script that sets window.__SONG_B64 (works from file:// pages). */
+  async loadScript(src: string, fps = 30) {
+    await new Promise<void>((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = src;
+      el.onload = () => resolve();
+      el.onerror = () => reject(new Error(`could not load ${src}`));
+      document.head.append(el);
+    });
+    const b64 = (window as unknown as { __SONG_B64: string }).__SONG_B64;
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    await useSong(await decodeSong(bytes.buffer), fps);
+    return viz.info();
+  },
   async loadSynth(bpm = 120, seconds = 10, fps = 30) {
     const mono = clickTrack(bpm, seconds, 48000);
     const buffer = new AudioBuffer({ length: mono.length, numberOfChannels: 2, sampleRate: 48000 });
@@ -126,9 +140,10 @@ scrub.addEventListener("input", () => scene && viz.render(Number(scrub.value)));
 
 // ?song=<url>&preset=<id>&t=<seconds> renders a still for quick visual checks.
 const q = new URLSearchParams(location.search);
-if (q.get("song")) {
+if (q.get("song") || q.get("songjs")) {
   (async () => {
-    await viz.loadUrl(q.get("song")!);
+    if (q.get("songjs")) await viz.loadScript(q.get("songjs")!);
+    else await viz.loadUrl(q.get("song")!);
     await viz.setup({
       preset: (q.get("preset") as PresetId) ?? "reels",
       title: q.get("title") ?? "", artist: q.get("artist") ?? "",

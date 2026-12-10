@@ -17,8 +17,9 @@ export interface Scene {
 }
 
 const PULSE_DECAY = 0.16; // seconds for the beat pulse to fall to 1/e
-const PEAK_LOOKBACK = 0.5; // seconds of history for peak caps
-const PEAK_GRAVITY = 2.2;  // peak-cap fall, in full-heights per second squared
+const PEAK_LOOKBACK = 0.4; // seconds of history for peak caps
+const PEAK_GRAVITY = 4.5;  // peak-cap fall, in full-heights per second squared
+const MOOD_WINDOW = 0.4;   // seconds of band history behind the colour
 
 function clamp(x: number, lo: number, hi: number): number {
   return x < lo ? lo : x > hi ? hi : x;
@@ -64,6 +65,18 @@ function peaksAt(track: FeatureTrack, pos: number, current: Float32Array): Float
   return peaks;
 }
 
+/** Band levels averaged over the MOOD_WINDOW before pos. */
+function moodAt(track: FeatureTrack, pos: number): number[] {
+  const n = Math.max(1, Math.round(MOOD_WINDOW * track.fps));
+  const end = Math.floor(pos);
+  const start = Math.max(0, end - n + 1);
+  return track.bands.map((band) => {
+    let sum = 0;
+    for (let i = start; i <= end; i++) sum += band[i];
+    return sum / (end - start + 1);
+  });
+}
+
 /** Features at song time t, interpolated between analysis frames. */
 export function featuresAt(track: FeatureTrack, beats: number[], t: number): FrameFeatures {
   const pos = clamp(t * track.fps, 0, track.frameCount - 1);
@@ -77,7 +90,7 @@ export function featuresAt(track: FeatureTrack, beats: number[], t: number): Fra
   }
   const bands: number[] = [];
   for (let b = 0; b < BAND_COUNT; b++) bands.push(mix(track.bands[b]));
-  return { level: mix(track.level), bands, spectrum, peaks: peaksAt(track, pos, spectrum), ...pulseAt(beats, t) };
+  return { level: mix(track.level), bands, mood: moodAt(track, pos), spectrum, peaks: peaksAt(track, pos, spectrum), ...pulseAt(beats, t) };
 }
 
 function blend(a: FrameFeatures, b: FrameFeatures, w: number): FrameFeatures {
@@ -91,6 +104,7 @@ function blend(a: FrameFeatures, b: FrameFeatures, w: number): FrameFeatures {
   return {
     level: lerp(a.level, b.level),
     bands: a.bands.map((v, i) => lerp(v, b.bands[i])),
+    mood: a.mood.map((v, i) => lerp(v, b.mood[i])),
     spectrum,
     peaks,
     pulse: lerp(a.pulse, b.pulse),
@@ -117,6 +131,7 @@ export function buildFrame(scene: Scene, index: number): Frame {
     width: preset.width, height: preset.height, safeArea: preset.safeArea,
     preset, features,
     lyric: showLyrics ? lineAt(scene.lyrics!, t) : null,
+    hasLyrics: showLyrics && scene.lyrics!.lines.some((l) => l.text !== ""),
     title: scene.title, artist: scene.artist, cover: scene.cover,
     params: scene.params,
   };

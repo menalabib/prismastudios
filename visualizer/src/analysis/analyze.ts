@@ -11,7 +11,7 @@ export const PEAK_COUNT = 2000;
 const SPECTRUM_MIN_HZ = 20;
 const SPECTRUM_MAX_HZ = 16000;
 /** Display range of the spectrum below its loud reference, in dB. */
-const SPECTRUM_RANGE_DB = 60;
+const SPECTRUM_RANGE_DB = 42;
 /** Tilt that lifts the highs so a typical mix reads level across the bins, in dB per octave from 1 kHz. */
 const SPECTRUM_TILT_DB = 3;
 /** Power below this is treated as digital silence. */
@@ -24,6 +24,37 @@ export interface AnalyzeOptions {
 }
 
 /** Value at quantile q of the values above `floor`; 0 if there are none. */
+/** How far a bin is pushed past its recent average when it rises or falls. */
+const TRANSIENT_GAIN = 0.7;
+/** Time constant of that recent average, in seconds. */
+const TRANSIENT_TAU = 0.8;
+
+/** In place: each bin moves further from its slow running average, so hits stand out over held notes. */
+function emphasiseTransients(spec: Float32Array, bins: number, fps: number): void {
+  const k = 1 - Math.exp(-1 / (TRANSIENT_TAU * fps));
+  const avg = new Float32Array(bins);
+  for (let i = 0; i < spec.length; i += bins) {
+    for (let b = 0; b < bins; b++) {
+      const v = spec[i + b];
+      const e = v + TRANSIENT_GAIN * (v - avg[b]);
+      avg[b] += (v - avg[b]) * k;
+      spec[i + b] = v === 0 ? 0 : e > 1 ? 1 : e > 0 ? e : 0;
+    }
+  }
+}
+
+/** Weight of a bin's own loud reference against the song's when scaling the spectrum. */
+const OWN_REF_WEIGHT = 0.7;
+
+/** NORM_PERCENTILE of the finite dB values at offset, offset + stride, ...; -Infinity if none. */
+function dbPercentile(db: Float32Array, offset: number, stride: number): number {
+  const values: number[] = [];
+  for (let i = offset; i < db.length; i += stride) if (db[i] > -Infinity) values.push(db[i]);
+  if (!values.length) return -Infinity;
+  values.sort((a, b) => a - b);
+  return values[Math.min(values.length - 1, Math.floor(NORM_PERCENTILE * (values.length - 1)))];
+}
+
 function percentile(values: Float32Array, q: number, floor = 0): number {
   let count = 0;
   for (let i = 0; i < values.length; i++) if (values[i] > floor) count++;
@@ -203,20 +234,22 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
     const p = specPower[i];
     specDb[i] = p > POWER_FLOOR ? 10 * Math.log10(p) + tilt[i % bins] : -Infinity;
   }
-  const finite = specDb.filter((v) => v > -Infinity);
-  let ref = -Infinity;
-  if (finite.length) {
-    finite.sort();
-    ref = finite[Math.min(finite.length - 1, Math.floor(NORM_PERCENTILE * (finite.length - 1)))];
-  }
+  // Each bin is scaled against its own loud reference, pulled toward the song's,
+  // so every bar moves across its range without flattening the mix's real shape.
+  const songRef = dbPercentile(specDb, 0, 1);
   const specNorm = new Float32Array(specPower.length);
-  if (ref > -Infinity) {
-    const floor = ref - SPECTRUM_RANGE_DB;
-    for (let i = 0; i < specDb.length; i++) {
-      const v = (specDb[i] - floor) / SPECTRUM_RANGE_DB;
-      specNorm[i] = v > 1 ? 1 : v > 0 ? v : 0;
+  if (songRef > -Infinity) {
+    for (let b = 0; b < bins; b++) {
+      const own = dbPercentile(specDb, b, bins);
+      const ref = own > -Infinity ? OWN_REF_WEIGHT * own + (1 - OWN_REF_WEIGHT) * songRef : songRef;
+      const floor = ref - SPECTRUM_RANGE_DB;
+      for (let i = b; i < specDb.length; i += bins) {
+        const v = (specDb[i] - floor) / SPECTRUM_RANGE_DB;
+        specNorm[i] = v > 1 ? 1 : v > 0 ? v : 0;
+      }
     }
   }
+  emphasiseTransients(specNorm, bins, fps);
   const spectrum = attackRelease(specNorm, bins, fps);
 
   const bpm = estimateTempo(env, hopSec);

@@ -86,7 +86,7 @@ function envelope(frame: Frame): { intro: number; outro: number; text: number } 
 function dominantColour(bands: number[]): RGB {
   let r = 0, g = 0, b = 0, w = 0;
   bands.forEach((v, i) => {
-    const weight = v * v + 1e-4;
+    const weight = v ** 4 + 1e-6;
     const c = RGBS[i];
     r += c[0] * weight; g += c[1] * weight; b += c[2] * weight; w += weight;
   });
@@ -130,21 +130,26 @@ function layout(frame: Frame, hasCover: boolean): Layout {
       scale,
     };
   }
-  // 9:16: cover, title, lyrics, then bars at the bottom of the safe area.
+  // 9:16, top to bottom inside the safe area: cover, title, lyrics band, bars.
   const scale = W / 1080;
-  const coverSize = Math.round(s.w * (showText ? 0.78 : 1));
-  const coverTop = s.y + Math.round(s.h * (showText ? 0.02 : 0.08));
-  const cover = hasCover ? { x: Math.round((W - coverSize) / 2), y: coverTop, w: coverSize, h: coverSize } : null;
-  const titleY = cover ? cover.y + cover.h + Math.round(78 * scale) : s.y + Math.round(s.h * 0.24);
+  const lyricsBand = frame.hasLyrics ? Math.round(250 * scale) : 0;
+  const titleBand = showText ? Math.round(150 * scale) : 0;
+  const barsHeight = Math.round(s.h * (hasCover ? (frame.hasLyrics ? 0.17 : 0.2) : 0.3));
+  const gap = Math.round(40 * scale);
+  const coverRoom = s.h - barsHeight - lyricsBand - titleBand - gap * 2;
+  const coverSize = Math.round(Math.min(s.w * (showText ? 0.88 : 1), coverRoom));
+  const cover = hasCover ? { x: Math.round((W - coverSize) / 2), y: s.y, w: coverSize, h: coverSize } : null;
+  const contentTop = cover ? cover.y + cover.h + gap : s.y + Math.round((s.h - barsHeight - lyricsBand - titleBand) * 0.42);
+  const titleY = contentTop + Math.round(55 * scale);
   return {
     cover,
     titleX: W / 2,
     titleY,
     textAlign: "center",
     textWidth: s.w,
-    lyricY: titleY + Math.round((cover ? 190 : 260) * scale),
+    lyricY: contentTop + titleBand + Math.round(90 * scale),
     barsBase: s.y + s.h,
-    barsHeight: Math.round(s.h * (cover ? 0.17 : 0.24)),
+    barsHeight,
     barsLeft: 0,
     barsWidth: W,
     scale,
@@ -232,10 +237,14 @@ function drawCover(ctx: CanvasRenderingContext2D, frame: Frame, rect: Rect, colo
   ctx.drawImage(frame.cover!, x, y, w, h);
   // Edge light in the glow colour.
   ctx.lineWidth = Math.max(2, rect.w * 0.004);
-  ctx.strokeStyle = rgba(colour, 0.35 + 0.4 * pulse);
+  ctx.strokeStyle = rgba(colour, 0.22 + 0.35 * pulse);
   roundedRect(ctx, x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, w - ctx.lineWidth, h - ctx.lineWidth, radius);
   ctx.stroke();
   ctx.restore();
+}
+
+function barsPerSide(frame: Frame): number {
+  return Math.round((Number(frame.params.bars ?? 64) / 2) * Math.max(1, frame.width / 1080));
 }
 
 /** Bar values for one side, low frequencies first, from the 64-bin spectrum. */
@@ -253,8 +262,9 @@ function sideValues(spectrum: Float32Array, count: number): Float32Array {
 
 function drawBars(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, env: number, peaks: Float32Array | null): void {
   const f = frame.features;
-  const total = Number(frame.params.bars ?? 64);
-  const perSide = total / 2;
+  // The bar count is per 1080 px of width, so wide frames keep the same bar size.
+  const perSide = barsPerSide(frame);
+  const total = perSide * 2;
   const values = sideValues(f.spectrum, perSide);
   const pulse = f.pulse * Number(frame.params.pulse ?? 0.6);
   const pitch = L.barsWidth / total;
@@ -266,27 +276,27 @@ function drawBars(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, env: n
       // Bass in the middle, treble at the edges.
       const slot = side === 0 ? perSide - 1 - i : perSide + i;
       const x = L.barsLeft + slot * pitch + (pitch - barW) / 2;
-      const v = Math.pow(values[i], 1.25) * env * lift;
+      const v = Math.pow(values[i], 1.6) * env * lift;
       const h = Math.max(3 * L.scale, v * L.barsHeight);
       const c = spectrumAt(i / (perSide - 1));
       ctx.fillStyle = rgba(c, 0.95);
       ctx.fillRect(x, base - h, barW, h);
       // Soft reflection on the floor.
       ctx.fillStyle = rgba(c, 0.16);
-      ctx.fillRect(x, base + 4 * L.scale, barW, h * 0.45);
+      ctx.fillRect(x, base + 4 * L.scale, barW, h * 0.6);
       if (peaks) {
-        const ph = Math.max(h, Math.pow(peaks[i], 1.25) * env * lift * L.barsHeight);
+        const ph = Math.max(h, Math.pow(peaks[i], 1.6) * env * lift * L.barsHeight);
         ctx.fillStyle = rgba(c, 0.85);
         ctx.fillRect(x, base - ph - 6 * L.scale, barW, 2.5 * L.scale);
       }
     }
   }
   // Fade the reflection into the floor.
-  const fade = ctx.createLinearGradient(0, base, 0, base + L.barsHeight * 0.5);
+  const fade = ctx.createLinearGradient(0, base, 0, base + L.barsHeight * 0.65);
   fade.addColorStop(0, "rgba(0,0,0,0)");
   fade.addColorStop(1, "rgba(0,0,0,1)");
   ctx.fillStyle = fade;
-  ctx.fillRect(0, base + 2, frame.width, L.barsHeight * 0.5);
+  ctx.fillRect(0, base + 2, frame.width, L.barsHeight * 0.65);
 }
 
 function fontFor(text: string, weight: number, size: number): string {
@@ -371,7 +381,7 @@ function drawLyrics(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, alph
     const y = L.lyricY + i * lineH + rise;
     ctx.font = fontFor(line, 700, fit.size);
     const w = ctx.measureText(line).width;
-    const left = L.textAlign === "center" ? L.titleX - w / 2 : rtl ? L.titleX - w : L.titleX;
+    const left = L.textAlign === "center" ? L.titleX - w / 2 : L.titleX;
     ctx.fillStyle = "rgba(255,255,255,0.28)";
     ctx.fillText(line, L.titleX, y);
     const local = clamp(lyric.progress * total - i);
@@ -443,14 +453,14 @@ export const prism: Style = {
     const hasCover = !!frame.cover && frame.params.showCover !== false;
     const L = layout(frame, hasCover);
     const env = envelope(frame);
-    const colour = dominantColour(frame.features.bands);
+    const colour = dominantColour(frame.features.mood);
     const showText = frame.preset.text && frame.params.showText !== false;
     drawBackground(ctx, frame, L, colour, env.intro);
     if (frame.params.particles !== false) drawParticles(ctx, frame, env.intro);
     if (L.cover) drawCover(ctx, frame, L.cover, colour, env);
     if (showText) drawTitle(ctx, frame, L, env.text);
     drawLyrics(ctx, frame, L, env.text);
-    drawBars(ctx, frame, L, env.intro, frame.params.peaks === false ? null : sideValues(frame.features.peaks, Number(frame.params.bars ?? 64) / 2));
+    drawBars(ctx, frame, L, env.intro, frame.params.peaks === false ? null : sideValues(frame.features.peaks, barsPerSide(frame)));
     drawFinish(ctx, frame, env.outro);
   },
 };

@@ -66,6 +66,7 @@ export interface Preset {
 export interface FrameFeatures {
   level: number;
   bands: number[];       // BAND_COUNT, 0..1
+  mood: number[];        // BAND_COUNT, bands averaged over the last fraction of a second, for slow colour
   spectrum: Float32Array; // bins, 0..1
   peaks: Float32Array;    // bins, 0..1: recent maxima falling under gravity, for peak caps
   pulse: number;         // 0..1, peaks on a beat and decays
@@ -85,6 +86,7 @@ export interface Frame {
   preset: Preset;
   features: FrameFeatures;
   lyric: ActiveLyric | null;
+  hasLyrics: boolean; // the song shows lyrics somewhere, so layouts keep room for them
   title: string;
   artist: string;
   cover: CanvasImageSource | null;

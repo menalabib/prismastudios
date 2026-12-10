@@ -117,3 +117,17 @@ export function snapCanvasRange(requestedStart: number, bars: number[]): Range |
   }
   return null;
 }
+
+/** Start of the loudest window of the given length, from per-frame loudness. */
+export function loudestStart(level: Float32Array, fps: number, seconds: number): number {
+  const n = Math.round(seconds * fps);
+  if (level.length <= n) return 0;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += level[i];
+  let best = sum, bestAt = 0;
+  for (let i = n; i < level.length; i++) {
+    sum += level[i] - level[i - n];
+    if (sum > best) { best = sum; bestAt = i - n + 1; }
+  }
+  return bestAt / fps;
+}

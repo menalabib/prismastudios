@@ -73,6 +73,18 @@ const PARTICLES: Particle[] = (() => {
   }));
 })();
 
+/**
+ * Clock for ambient motion. In a loop, each angular speed becomes the nearest whole
+ * number of cycles per loop (possibly none), so the last frame flows into the first.
+ */
+interface Clock { t: number; speed(radPerSec: number): number }
+
+function clockFor(frame: Frame): Clock {
+  if (!frame.preset.loop) return { t: frame.t, speed: (w) => w };
+  const d = frame.duration;
+  return { t: frame.local, speed: (w) => (Math.round((w * d) / (2 * Math.PI)) * 2 * Math.PI) / d };
+}
+
 /** Animation envelope: intro rise, outro fade, both 1 in a loop. */
 function envelope(frame: Frame): { intro: number; outro: number; text: number } {
   if (!frame.preset.intro) return { intro: 1, outro: 1, text: 1 };
@@ -156,7 +168,7 @@ function layout(frame: Frame, hasCover: boolean): Layout {
   };
 }
 
-function drawBackground(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, colour: RGB, env: number): void {
+function drawBackground(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, colour: RGB, env: number, clock: Clock): void {
   const { width: W, height: H, features: f, params } = frame;
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, W, H);
@@ -164,10 +176,10 @@ function drawBackground(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, 
   const pulse = f.pulse * Number(params.pulse ?? 0.6);
 
   // Slow aurora: two large soft blobs that drift with time, lit by the mix.
-  const drift = frame.t * 0.05;
+  const wave = (w: number, phase = 0) => Math.sin(clock.t * clock.speed(w) + phase);
   const blobs: [number, number, number, RGB][] = [
-    [0.25 + 0.15 * Math.sin(drift * 2.1), 0.3 + 0.1 * Math.cos(drift * 1.3), 0.9, spectrumAt(0.35 + 0.15 * Math.sin(drift))],
-    [0.75 + 0.15 * Math.cos(drift * 1.7), 0.7 + 0.1 * Math.sin(drift * 1.1), 0.8, spectrumAt(0.7 + 0.2 * Math.cos(drift * 0.8))],
+    [0.25 + 0.15 * wave(0.105), 0.3 + 0.1 * wave(0.065, Math.PI / 2), 0.9, spectrumAt(0.35 + 0.15 * wave(0.05))],
+    [0.75 + 0.15 * wave(0.085, Math.PI / 2), 0.7 + 0.1 * wave(0.055), 0.8, spectrumAt(0.7 + 0.2 * wave(0.04, Math.PI / 2))],
   ];
   for (const [bx, by, br, c] of blobs) {
     const r = Math.max(W, H) * br * 0.6;
@@ -198,14 +210,15 @@ function drawBackground(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, 
   ctx.fillRect(0, L.barsBase - W * 0.7, W, W * 1.4);
 }
 
-function drawParticles(ctx: CanvasRenderingContext2D, frame: Frame, env: number): void {
+function drawParticles(ctx: CanvasRenderingContext2D, frame: Frame, env: number, clock: Clock): void {
   const { width: W, height: H, features: f } = frame;
   const air = clamp(0.25 + 0.5 * f.bands[4] + 0.6 * f.bands[5]);
   const s = Math.min(W, H) / 1080;
   for (const p of PARTICLES) {
-    const y = ((p.y - frame.t * p.speed) % 1 + 1) % 1;
-    const x = p.x + Math.sin(frame.t * 0.6 + p.phase) * p.sway;
-    const twinkle = 0.5 + 0.5 * Math.sin(frame.t * 2.3 + p.phase * 3);
+    const rise = clock.speed(p.speed * 2 * Math.PI) / (2 * Math.PI);
+    const y = ((p.y - clock.t * rise) % 1 + 1) % 1;
+    const x = p.x + Math.sin(clock.t * clock.speed(0.6) + p.phase) * p.sway;
+    const twinkle = 0.5 + 0.5 * Math.sin(clock.t * clock.speed(2.3) + p.phase * 3);
     const alpha = (0.15 + 0.55 * air * twinkle) * env;
     ctx.fillStyle = rgba(spectrumAt(p.hue), alpha);
     const size = p.size * s * (1 + f.pulse * 0.6);
@@ -455,8 +468,9 @@ export const prism: Style = {
     const env = envelope(frame);
     const colour = dominantColour(frame.features.mood);
     const showText = frame.preset.text && frame.params.showText !== false;
-    drawBackground(ctx, frame, L, colour, env.intro);
-    if (frame.params.particles !== false) drawParticles(ctx, frame, env.intro);
+    const clock = clockFor(frame);
+    drawBackground(ctx, frame, L, colour, env.intro, clock);
+    if (frame.params.particles !== false) drawParticles(ctx, frame, env.intro, clock);
     if (L.cover) drawCover(ctx, frame, L.cover, colour, env);
     if (showText) drawTitle(ctx, frame, L, env.text);
     drawLyrics(ctx, frame, L, env.text);

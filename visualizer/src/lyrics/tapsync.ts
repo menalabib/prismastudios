@@ -22,6 +22,16 @@ export class TapSync {
     return s;
   }
 
+  /** The rows as pasted, gaps included. */
+  get rows(): readonly string[] {
+    return this.texts;
+  }
+
+  /** Times of the rows tapped so far, in row order. */
+  get timings(): readonly number[] {
+    return this.times;
+  }
+
   /** The next row to tap. */
   get index(): number {
     return this.times.length;

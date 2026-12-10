@@ -105,6 +105,16 @@ const viz = {
     for (let i = 0; i < data.length; i += 4) h = Math.imul(h ^ data[i] ^ (data[i + 1] << 8) ^ (data[i + 2] << 16), 16777619);
     return h >>> 0;
   },
+  /** Mean absolute difference per channel (0..255) between two rendered frames. */
+  diff(a: number, b: number): number {
+    viz.render(a);
+    const pa = ctx.getImageData(0, 0, view.width, view.height).data.slice();
+    viz.render(b);
+    const pb = ctx.getImageData(0, 0, view.width, view.height).data;
+    let sum = 0;
+    for (let i = 0; i < pa.length; i += 4) sum += Math.abs(pa[i] - pb[i]) + Math.abs(pa[i + 1] - pb[i + 1]) + Math.abs(pa[i + 2] - pb[i + 2]);
+    return sum / ((pa.length / 4) * 3);
+  },
   /** Mean luminance of a region of the visible canvas, 0..255. */
   brightness(x: number, y: number, w: number, h: number): number {
     const data = ctx.getImageData(x, y, w, h).data;

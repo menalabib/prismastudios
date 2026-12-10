@@ -1,13 +1,13 @@
 // Renders stills of a song to PNG in Node, for checking the look without a browser.
 // npm run stills -- <song.wav> [--preset reels|youtube|canvas] [--times 12,45,60] [--range 40,70]
-//   [--title T] [--artist A] [--cover img] [--lrc file] [--params '{"glow":1}'] [--out dir] [--sheet]
+//   [--frames 0,-1] (indices, negative from the end) [--title T] [--artist A] [--cover img] [--lrc file] [--params '{"glow":1}'] [--out dir] [--sheet]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCanvas, DOMMatrix, GlobalFonts, loadImage, type Image } from "@napi-rs/canvas";
 import { analyze } from "../src/analysis/analyze";
 import { parseLrc } from "../src/lyrics/lrc";
-import { barStarts, getPreset, snapCanvasRange } from "../src/presets";
+import { barStarts, frameCountFor, getPreset, snapCanvasRange } from "../src/presets";
 import { buildFrame, type Scene } from "../src/render/frame";
 import { defaultParams, getStyle } from "../src/styles";
 import type { PresetId } from "../src/types";
@@ -54,7 +54,9 @@ mkdirSync(out, { recursive: true });
 const canvas = createCanvas(preset.width, preset.height);
 const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
 const times = (opt("times") ?? "").split(",").filter(Boolean).map(Number);
-const indices = times.length ? times.map((t) => Math.round((t - range.start) * preset.fps)) : [0, 15, 45, 90, 300].filter((i) => i < (range.end - range.start) * preset.fps);
+const total = frameCountFor(preset, range);
+const frameArg = (opt("frames") ?? "").split(",").filter(Boolean).map(Number).map((i) => (i < 0 ? total + i : i));
+const indices = frameArg.length ? frameArg : times.length ? times.map((t) => Math.round((t - range.start) * preset.fps)) : [0, 15, 45, 90, 300].filter((i) => i < (range.end - range.start) * preset.fps);
 const files: string[] = [];
 started = performance.now();
 for (const index of indices) {

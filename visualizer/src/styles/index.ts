@@ -1,9 +1,10 @@
 import type { Style, StyleParams } from "../types";
 import { prism } from "./prism";
+import { dunes } from "./dunes";
 import { pool } from "./pool";
 import { vinyl } from "./vinyl";
 
-export const STYLES: Style[] = [prism, vinyl, pool];
+export const STYLES: Style[] = [prism, vinyl, pool, dunes];
 
 export function getStyle(id: string): Style {
   return STYLES.find((s) => s.id === id) ?? prism;

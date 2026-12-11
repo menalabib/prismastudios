@@ -297,6 +297,16 @@ async function adjustCrop(): Promise<void> {
   await useCrop();
 }
 
+const COUNT_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+
+/** What the art is for, worded from the styles there are. */
+function artLead(): string {
+  const shaped = STYLES.filter((st) => st.usesArt).length, free = STYLES.length - shaped;
+  const word = (n: number) => COUNT_WORDS[n] ?? String(n);
+  const first = word(shaped);
+  return `Drag it anywhere on this page, or click to browse. ${first[0].toUpperCase() + first.slice(1)} styles are shaped by your art${free ? `; ${word(free)} don't need it` : ""}.`;
+}
+
 function showCover(): void {
   const img = $<HTMLImageElement>("#cover-thumb");
   img.hidden = !state.coverUrl;
@@ -310,7 +320,7 @@ function showCover(): void {
   $("#cover-heading").textContent = has ? "Beautiful." : "Now, the album art";
   $("#cover-lead").textContent = has
     ? "Your art sets the colours from here on. Drop another to change it, or pick a style."
-    : "Drag it anywhere on this page, or click to browse. Its colours set the mood from here on.";
+    : artLead();
   $("#cover-next").hidden = !has;
   $("#cover-skip").hidden = has;
 }

@@ -134,6 +134,7 @@ export interface Frame {
   track: FeatureTrack; // the whole song's analysis, for styles that build on everything before this frame
   beats: number[];     // the beats in use
   range: Range;        // the stretch of the song being shown
+  lyrics: Lyrics | null; // every line, when lyrics are shown, for styles that plan ahead
 }
 
 export interface ParamSpec {

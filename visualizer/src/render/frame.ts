@@ -186,6 +186,7 @@ export function buildFrame(scene: Scene, index: number): Frame {
     params: scene.params,
     samples: samplesAt(scene, t),
     track, beats, range,
+    lyrics: showLyrics ? scene.lyrics : null,
   };
 }
 

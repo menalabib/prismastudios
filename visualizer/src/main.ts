@@ -737,6 +737,7 @@ function renderStyles(): void {
     return og;
   }));
   const style = getStyle(state.style);
+  $("#save-poster").hidden = style.id !== "portrait";
   const box = $("#params");
   const shown = style.params.filter((spec) => !spec.showIf || (state.params[spec.showIf.key] ?? style.params.find((p) => p.key === spec.showIf!.key)?.default) === spec.showIf.equals);
   box.replaceChildren(...shown.map((spec) => {
@@ -882,6 +883,32 @@ async function runExport(ids: PresetId[]): Promise<void> {
     backdrop.paused = false;
     dialog.close();
     bar.style.width = "0";
+  }
+}
+
+/** The last frame of the chosen format, full size, as a PNG: Portrait's finished painting, as a print. */
+async function savePoster(): Promise<void> {
+  if (!state.track) return;
+  const button = $<HTMLButtonElement>("#save-poster");
+  button.disabled = true;
+  try {
+    await ensureFonts();
+    const p = preset();
+    const scene = sceneFor(state.preset);
+    const canvas = document.createElement("canvas");
+    canvas.width = p.width;
+    canvas.height = p.height;
+    const ctx = canvas.getContext("2d")!;
+    getStyle(state.style).draw(ctx, buildFrame(scene, frameCountFor(p, scene.range) - 1));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("The browser couldn't make the image.");
+    const name = `${(state.title || "Portrait").replace(/[\\/:*?"<>|]+/g, "").trim()} - Painting.png`;
+    download(blob, name);
+    toast(`Saved “${name}”.`);
+  } catch (e) {
+    toast(`Couldn't save the painting: ${e instanceof Error ? e.message : e}`, true);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1043,6 +1070,7 @@ $<HTMLSelectElement>("#yt-fps").addEventListener("change", (e) => { state.youtub
 
 $("#export").addEventListener("click", () => void runExport([state.preset]));
 $("#export-all").addEventListener("click", () => void runExport([...PRESET_IDS]));
+$("#save-poster").addEventListener("click", () => void savePoster());
 $("#progress-cancel").addEventListener("click", () => exportAbort?.abort());
 $<HTMLDialogElement>("#progress").addEventListener("cancel", (e) => { e.preventDefault(); exportAbort?.abort(); });
 

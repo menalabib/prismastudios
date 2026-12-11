@@ -267,14 +267,14 @@ async function loadCover(file: Blob): Promise<void> {
 }
 
 /** Without art, an artwork style can't be used: move to one that doesn't need it. */
-function fitStyleToArt(): void {
+function fitStyleToArt(quiet = false): void {
   if (state.cover || !getStyle(state.style).usesArt) return;
   const alt = STYLES.find((st) => !st.usesArt);
   if (!alt) return;
   state.style = alt.id;
   state.params = defaultParams(alt);
   renderStyles();
-  toast(`Switched to ${alt.name}, which doesn't need album art.`);
+  if (!quiet) toast(`Switched to ${alt.name}, which doesn't need album art.`);
 }
 
 /** Applies the current crop to the art and keeps it. */
@@ -910,7 +910,7 @@ document.querySelectorAll<HTMLInputElement>(".artist-input").forEach((input) => 
   save();
 }));
 $("#cover-next").addEventListener("click", () => go("style"));
-$("#cover-skip").addEventListener("click", () => go("style"));
+$("#cover-skip").addEventListener("click", () => { fitStyleToArt(true); save(); go("style"); });
 $("#lyrics-next").addEventListener("click", () => { if (state.syncing) stopSync(); go("studio"); });
 document.querySelectorAll<HTMLButtonElement>("[data-goto]").forEach((b) => b.addEventListener("click", () => {
   const target = b.dataset.goto as Step;

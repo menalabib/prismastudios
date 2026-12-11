@@ -181,7 +181,6 @@ async function loadSong(file: Blob, name: string, resume?: Session): Promise<voi
     $("#song-meta").innerHTML = `<b>${escapeHtml(name)}</b><br>${summary}`;
     $("#cover-eyebrow").textContent = `${state.title || name} · ${summary}`;
     $("#dock").hidden = false;
-    $("#new-creation").hidden = false;
     ($("#play") as HTMLButtonElement).disabled = false;
     setCoverLook();
     refreshAll();
@@ -999,6 +998,7 @@ function go(next: Step): void {
     if (isPrev) setTimeout(() => el.classList.remove("leaving"), 900);
   });
   document.body.dataset.step = next;
+  $("#new-creation").hidden = next === "song";
   // The preview and the lyrics editor live in whichever step shows them.
   const slot = next === "lyrics" ? "#preview-slot-lyrics" : "#preview-slot-studio";
   $(slot).append($("#preview-wrap"));
@@ -1035,7 +1035,6 @@ async function startNew(): Promise<void> {
   $<HTMLTextAreaElement>("#lyrics-text").value = "";
   coverFile = null;
   $("#dock").hidden = true;
-  $("#new-creation").hidden = true;
   ($("#play") as HTMLButtonElement).disabled = true;
   showCover();
   setCoverLook();

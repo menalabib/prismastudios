@@ -168,7 +168,7 @@ export function buildFrame(scene: Scene, index: number): Frame {
   };
 }
 
-const SAMPLE_WINDOW = 8192;
+const SAMPLE_WINDOW = 32768; // about 0.7 s at 48 kHz: enough for Signal's tunnel of the recent past
 
 /** The song's samples just before t, without copying. */
 function samplesAt(scene: Scene, t: number): FrameSamples | null {

@@ -9,6 +9,7 @@ const PHOSPHOR = 6;
 /* ---------- layout ---------- */
 
 interface Layout {
+  tunnel: { cx: number; cy: number; R: number };
   scope: Rect;
   trace: Rect;
   readout: { x: number; y: number; width: number };
@@ -24,6 +25,7 @@ function layout(frame: Frame): Layout {
     const scope = { x: Math.round(W * 0.07), y: Math.round((H - size) / 2 + H * 0.03), w: size, h: size };
     const rx = scope.x + size + Math.round(W * 0.05);
     return {
+      tunnel: { cx: Math.round(W * 0.3), cy: Math.round(H * 0.52), R: H * 0.29 },
       scope,
       trace: { x: rx, y: Math.round(H * 0.24), w: W - rx - Math.round(W * 0.06), h: Math.round(H * 0.24) },
       readout: { x: rx, y: Math.round(H * 0.64), width: W - rx - Math.round(W * 0.06) },
@@ -35,54 +37,13 @@ function layout(frame: Frame): Layout {
   const size = Math.round(W * 0.86);
   const scope = { x: Math.round((W - size) / 2), y: s.y + Math.round(10 * scale), w: size, h: size };
   return {
+    tunnel: { cx: W / 2, cy: Math.round(s.y + size * 0.5), R: W * 0.4 },
     scope,
     trace: { x: scope.x, y: scope.y + size + Math.round(36 * scale), w: size, h: Math.round(H * 0.08) },
     readout: { x: scope.x + Math.round(24 * scale), y: scope.y + size + Math.round(H * 0.08 + 190 * scale), width: size - Math.round(48 * scale) },
     header: { y: Math.round(s.y - 40 * scale) },
     scale,
   };
-}
-
-/* ---------- screen ---------- */
-
-function drawScreen(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, L: Layout, beam: RGB, env: number): void {
-  const { width: W, height: H, features: f } = frame;
-  ctx.fillStyle = rgba(mixRGB(pal.deep, [0, 0, 0], 0.55), 1);
-  ctx.fillRect(0, 0, W, H);
-  const flare = Number.isFinite(f.sinceBeat) ? Math.exp(-f.sinceBeat / 0.4) : 0;
-  for (const r of [L.scope, L.trace]) {
-    // The tube face: dark glass with a faint glow of the phosphor.
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(r.x, r.y, r.w, r.h, Math.min(r.w, r.h) * 0.04);
-    const g = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, 0, r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) * 0.7);
-    g.addColorStop(0, rgba(mixRGB(beam, [0, 0, 0], 0.82), (0.9 + 0.1 * flare) * env));
-    g.addColorStop(1, rgba(mixRGB(beam, [0, 0, 0], 0.95), env));
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.clip();
-    // Graticule: ten by eight divisions, with fine ticks on the centre lines.
-    ctx.strokeStyle = rgba(beam, (0.12 + 0.05 * flare) * env);
-    ctx.lineWidth = Math.max(1, L.scale);
-    const cols = 10, rows = r === L.scope ? 10 : 4;
-    ctx.beginPath();
-    for (let i = 1; i < cols; i++) { const x = r.x + (r.w * i) / cols; ctx.moveTo(x, r.y); ctx.lineTo(x, r.y + r.h); }
-    for (let j = 1; j < rows; j++) { const y = r.y + (r.h * j) / rows; ctx.moveTo(r.x, y); ctx.lineTo(r.x + r.w, y); }
-    ctx.stroke();
-    ctx.strokeStyle = rgba(beam, 0.22 * env);
-    ctx.beginPath();
-    for (let i = 0; i < cols * 5; i++) {
-      const x = r.x + (r.w * i) / (cols * 5), y = r.y + r.h / 2;
-      ctx.moveTo(x, y - 4 * L.scale); ctx.lineTo(x, y + 4 * L.scale);
-    }
-    ctx.stroke();
-    ctx.restore();
-    ctx.strokeStyle = rgba(mixRGB(beam, [255, 255, 255], 0.3), 0.18 * env);
-    ctx.lineWidth = Math.max(1.5, 2 * L.scale);
-    ctx.beginPath();
-    ctx.roundRect(r.x, r.y, r.w, r.h, Math.min(r.w, r.h) * 0.04);
-    ctx.stroke();
-  }
 }
 
 /* ---------- the beam ---------- */
@@ -132,92 +93,6 @@ function peakOf(x: Float32Array, from: number, to: number): number {
   return p;
 }
 
-/**
- * The scope's picture: the body of the sound wrapped into rings, newest outermost and the
- * moments before it inside, fading; the bass at the centre as a clean figure tuned to its own
- * pitch; and the highs as sparks along the outer ring.
- */
-function drawFigure(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, beam: RGB, accent: RGB, env: number): void {
-  const smp = frame.samples;
-  if (!smp) return;
-  const d = drive(frame);
-  const r = L.scope;
-  const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-  const R = r.w * 0.36 * (1 + 0.04 * d.hit);
-  const n = smp.left.length;
-  const body = lowpass(smp, 380);
-  const bass = lowpass(smp, 120);
-  const chunk = 2048;
-  const rings = Math.floor((n - 512) / chunk);
-  const bodyPeak = peakOf(body, 512, n);
-  const lw = Math.max(1.2, 2.2 * L.scale);
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(r.x, r.y, r.w, r.h, r.w * 0.04);
-  ctx.clip();
-  ctx.globalCompositeOperation = "lighter";
-  ctx.lineJoin = "round";
-  // Rings of the recent past: each one 43 ms of the song wrapped once around the circle.
-  for (let k = 0; k < rings; k++) {
-    const age = rings - 1 - k; // 0 is now
-    const start = 512 + k * chunk;
-    const radius = R * (1 - age * 0.17);
-    const amp = R * (0.16 + 0.22 * frame.features.level) / bodyPeak;
-    const turn = frame.features.flow * 0.15 + age * 0.35;
-    const blend = 64; // the ring's end eases into its start, so it closes without a seam
-    ctx.beginPath();
-    for (let j = 0; j <= chunk; j += 4) {
-      const i = start + (j % chunk);
-      let v = body[i];
-      if (j > chunk - blend) v = v + (body[start + (j - chunk + blend)] - v) * ((j - (chunk - blend)) / blend);
-      const a = turn + (j / chunk) * TAU;
-      const rr = radius + v * amp;
-      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
-      if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    beamStroke(ctx, beam, lw * (age === 0 ? 1 : 0.8), env * (age === 0 ? 1 : 0.55 / (age + 0.6)) * (0.7 + 0.3 * d.hit));
-  }
-  // The bass at the centre: plotted against itself a quarter period later, so its loops close.
-  const from = n - 2048 - 1400;
-  const per = period(bass, from, 160, 1300);
-  const tau = Math.max(8, Math.round(per / 4));
-  const bassPeak = peakOf(bass, from, n);
-  const size = R * 0.6 * (0.4 + 0.6 * d.bass) / bassPeak;
-  ctx.beginPath();
-  for (let i = from; i + tau < n; i += 3) {
-    const a = bass[i], b = bass[i + tau];
-    const x = cx + a * size, y = cy - b * size;
-    if (i === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-  }
-  beamStroke(ctx, accent, lw * 1.1, env * (0.55 + 0.45 * d.bass));
-  // Highs as sparks where the top end flares along the newest ring.
-  const newest = 512 + (rings - 1) * chunk;
-  let hp = 0;
-  for (let j = 0; j < chunk; j += 64) {
-    let e = 0;
-    for (let i = newest + j; i < newest + j + 64; i++) {
-      const raw = (smp.left[i] + smp.right[i]) * 0.5;
-      e = Math.max(e, Math.abs(raw - body[i]));
-    }
-    hp = Math.max(hp, e);
-  }
-  ctx.fillStyle = rgba(mixRGB(beam, [255, 255, 255], 0.6), 1);
-  for (let j = 0; j < chunk; j += 64) {
-    let e = 0;
-    for (let i = newest + j; i < newest + j + 64; i++) e = Math.max(e, Math.abs((smp.left[i] + smp.right[i]) * 0.5 - body[i]));
-    const s = (e / (hp + 1e-5)) ** 3 * d.highs;
-    if (s < 0.15) continue;
-    const a = frame.features.flow * 0.15 + (j / chunk) * TAU;
-    const rr = R + body[newest + j] * (R * (0.16 + 0.22 * frame.features.level) / bodyPeak);
-    ctx.globalAlpha = env * s;
-    ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, (1.5 + 3 * s) * L.scale, 0, TAU);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
 /** The body of the sound over time, triggered on a rising zero crossing so it holds still like a real scope. */
 function drawTrace(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, beam: RGB, env: number): void {
   const smp = frame.samples;
@@ -240,6 +115,129 @@ function drawTrace(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, beam:
     if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   beamStroke(ctx, beam, Math.max(1.2, 2 * L.scale), env);
+  ctx.restore();
+}
+
+/* ---------- the tunnel ---------- */
+
+/**
+ * The song's recent past as a tunnel: each ring is one fixed stretch of audio wrapped round a circle,
+ * and as time passes it drifts back into depth, so you fly through your own waveform. A neon floor
+ * scrolls toward you on the music clock, the camera sways with the song, and the bass draws the
+ * figure at the vanishing point.
+ */
+function drawTunnel(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, L: Layout, beam: RGB, accent: RGB, env: number): void {
+  const smp = frame.samples;
+  const { width: W, height: H } = frame;
+  const d = drive(frame);
+  const flow = frame.features.flow;
+  // Background: deep space with a glow at the vanishing point.
+  ctx.fillStyle = rgba(mixRGB(pal.deep, [0, 0, 0], 0.6), 1);
+  ctx.fillRect(0, 0, W, H);
+  const sway = Number(frame.params.motion ?? 0.6);
+  const vx = L.tunnel.cx + W * 0.05 * sway * Math.sin(flow * 0.31), vy = L.tunnel.cy + H * 0.03 * sway * Math.sin(flow * 0.23 + 1.3);
+  const core = ctx.createRadialGradient(vx, vy, 0, vx, vy, L.tunnel.R * 1.6);
+  core.addColorStop(0, rgba(mixRGB(beam, accent, 0.5), (0.18 + 0.2 * frame.features.level) * env));
+  core.addColorStop(1, rgba(beam, 0));
+  ctx.fillStyle = core;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  // The floor: lines receding to the vanishing point, and crossbars rushing toward the camera.
+  const floorY = vy + L.tunnel.R * 0.95;
+  ctx.strokeStyle = rgba(accent, 0.22 * env);
+  ctx.lineWidth = Math.max(1, 1.4 * L.scale);
+  ctx.beginPath();
+  for (let i = -10; i <= 10; i++) {
+    ctx.moveTo(vx + i * W * 0.012, floorY);
+    ctx.lineTo(vx + i * W * 0.35, H * 1.05);
+  }
+  ctx.stroke();
+  const scroll = (flow * 1.6) % 1;
+  for (let i = 0; i < 10; i++) {
+    const z = 1 + (i - scroll) * 0.9;
+    if (z <= 0.2) continue;
+    const y = floorY + (H - floorY) * (1.6 / (z + 0.6)) ** 2 * 0.62;
+    if (y > H) continue;
+    ctx.globalAlpha = env * clamp(1.2 - z / 9) * (0.5 + 0.5 * d.hit);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (!smp) { ctx.restore(); return; }
+  const n = smp.left.length;
+  const body = lowpass(smp, 420);
+  const bodyPeak = peakOf(body, n - 4096, n);
+  const chunk = 2048;
+  // Rings are pinned to absolute stretches of the song, so each keeps its shape as it recedes.
+  const endAbs = Math.round(frame.t * smp.sampleRate);
+  const startAbs = endAbs - n;
+  const lw = Math.max(1.2, 2.4 * L.scale);
+  const punch = 1 + 0.05 * d.hit;
+  for (let c = Math.floor(endAbs / chunk) - 1; c * chunk >= startAbs + 512; c--) {
+    const cAbs = c * chunk;
+    const depth = (endAbs - (cAbs + chunk)) / chunk; // 0 just finished, growing as it recedes
+    if (depth > 14) break;
+    const z = 1 + depth * 0.42;
+    const R = (L.tunnel.R * punch) / z;
+    // Rings swell with the song, but never so far that they run into the words.
+    const amp = (R * (0.16 + 0.22 * frame.features.level)) / bodyPeak;
+    const cxz = L.tunnel.cx + (vx - L.tunnel.cx) * (1 - 1 / z), cyz = L.tunnel.cy + (vy - L.tunnel.cy) * (1 - 1 / z);
+    const off = cAbs - startAbs;
+    const turn = c * 0.37 + flow * 0.12;
+    ctx.beginPath();
+    for (let j = 0; j <= chunk; j += 8) {
+      const i = off + (j % chunk);
+      const blend = 96;
+      let v = body[i];
+      if (j > chunk - blend) v = v + (body[off + (j - chunk + blend)] - v) * ((j - (chunk - blend)) / blend);
+      const a = turn + (j / chunk) * TAU;
+      const rr = R + v * amp;
+      const x = cxz + Math.cos(a) * rr, y = cyz + Math.sin(a) * rr;
+      if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    // Near rings in the beam's colour, far ones shifting toward the accent and fading.
+    const fade = clamp(1 - depth / 14) ** 1.4;
+    const col = mixRGB(beam, accent, clamp(depth / 8));
+    beamStroke(ctx, col, lw / Math.sqrt(z), env * fade * (depth < 1 ? 1 : 0.75) * (0.75 + 0.25 * d.hit));
+  }
+  // The bass at the vanishing point, plotted against itself a quarter period later so it closes.
+  const bass = lowpass(smp, 120);
+  const from = n - 2048 - 1400;
+  const per = period(bass, from, 160, 1300);
+  const tau = Math.max(8, Math.round(per / 4));
+  const size = (L.tunnel.R * 0.28 * (0.4 + 0.6 * d.bass)) / peakOf(bass, from, n);
+  ctx.beginPath();
+  for (let i = from; i + tau < n; i += 3) {
+    const x = vx + bass[i] * size, y = vy - bass[i + tau] * size;
+    if (i === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  beamStroke(ctx, accent, lw, env * (0.5 + 0.5 * d.bass));
+  // Sparks where the top end flares, riding the nearest ring.
+  if (d.highs > 0.08) {
+    const near = Math.floor(endAbs / chunk) - 1;
+    const off = near * chunk - startAbs;
+    const R = L.tunnel.R * punch;
+    const amp = (R * (0.16 + 0.22 * frame.features.level)) / bodyPeak;
+    ctx.fillStyle = rgba(mixRGB(beam, [255, 255, 255], 0.65), 1);
+    for (let j = 0; j < chunk; j += 64) {
+      let e = 0;
+      for (let i = off + j; i < off + j + 64 && i < n; i++) e = Math.max(e, Math.abs((smp.left[i] + smp.right[i]) * 0.5 - body[i]));
+      const sp = clamp(e * 6) ** 2 * d.highs;
+      if (sp < 0.12) continue;
+      const a = near * 0.37 + flow * 0.12 + (j / chunk) * TAU;
+      const rr = R + body[off + j] * amp;
+      ctx.globalAlpha = env * sp;
+      ctx.beginPath();
+      ctx.arc(L.tunnel.cx + Math.cos(a) * rr, L.tunnel.cy + Math.sin(a) * rr, (1.5 + 3 * sp) * L.scale, 0, TAU);
+      ctx.fill();
+    }
+  }
   ctx.restore();
 }
 
@@ -340,10 +338,11 @@ function drawReadout(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, bea
 export const signal: Style = {
   id: "signal",
   name: "Signal",
-  description: "A phosphor oscilloscope drawing the song's actual waveform as moving figures, with the lyrics typed on a glowing readout.",
+  description: "Fly through a tunnel made of the song's own waveform, over a neon floor, with the bass drawn at the vanishing point and the lyrics typed on a glowing readout.",
   usesArt: false,
   params: [
     ...paletteParams(PHOSPHOR),
+    { key: "motion", label: "Camera sway", kind: "range", min: 0, max: 1, step: 0.05, default: 0.6 },
     { key: "grain", label: "Grain", kind: "range", min: 0, max: 1, step: 0.05, default: 0.35 },
     { key: "showText", label: "Show title", kind: "toggle", default: true },
     { key: "showLyrics", label: "Show lyrics", kind: "toggle", default: true },
@@ -356,8 +355,7 @@ export const signal: Style = {
     const L = layout(frame);
     const showText = frame.preset.text && frame.params.showText !== false;
     ctx.save();
-    drawScreen(ctx, frame, pal, L, beam, env.intro);
-    drawFigure(ctx, frame, L, beam, accent, env.intro);
+    drawTunnel(ctx, frame, pal, L, beam, accent, env.intro);
     drawTrace(ctx, frame, L, beam, env.intro);
     if (frame.preset.text) drawHeader(ctx, frame, L, beam, env.text, showText);
     drawReadout(ctx, frame, L, beam, env.text);

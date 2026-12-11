@@ -1,4 +1,6 @@
 import "./app.css";
+import logoUrl from "../../assets/img/brand/logo.webp?url";
+import faviconUrl from "../../assets/img/brand/favicon-32.png?url";
 import { analyzeInBackground } from "./analysis/run";
 import { decodeSong, type Song } from "./audio";
 import { exportSupport, exportVideo } from "./export/encode";
@@ -19,6 +21,10 @@ import { clearSession, keepStorage, loadSession, saveSession, type Session } fro
 import { Waveform, type WaveLine } from "./ui/waveform";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+
+// The brand files live in the site's assets, outside this app's folder, so they come in through the bundler.
+$<HTMLImageElement>(".brand img").src = logoUrl;
+document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = faviconUrl;
 
 const REELS_DEFAULT = 30;
 
@@ -229,12 +235,7 @@ async function loadCover(file: Blob): Promise<void> {
     setCoverLook();
     if (state.track) void saveSession({ cover: file });
     save();
-    if (step === "cover") {
-      $("#cover-heading").textContent = "Beautiful.";
-      $("#cover-lead").textContent = "Your art sets the colours from here on. Next, pick a style.";
-      $("#cover-next").hidden = false;
-      $("#cover-skip").hidden = true;
-    } else if (step === "song") {
+    if (step === "song") {
       toast("Got the art. Now drop the song.");
     }
   } catch {
@@ -248,6 +249,14 @@ function showCover(): void {
   if (state.coverUrl) img.src = state.coverUrl;
   $("#cover-drop").classList.toggle("filled", !!state.coverUrl);
   $("#cover-remove").hidden = !state.coverUrl;
+  // The art step reads differently once there is art, however it arrived.
+  const has = !!state.coverUrl;
+  $("#cover-heading").textContent = has ? "Beautiful." : "Now, the album art";
+  $("#cover-lead").textContent = has
+    ? "Your art sets the colours from here on. Drop another to change it, or pick a style."
+    : "Drag it anywhere on this page, or click to browse. Its colours set the mood from here on.";
+  $("#cover-next").hidden = !has;
+  $("#cover-skip").hidden = has;
 }
 
 /** The page takes on the art's colours, or Prisma's without art. */
@@ -1023,10 +1032,6 @@ async function startNew(): Promise<void> {
   });
   $<HTMLTextAreaElement>("#lyrics-text").value = "";
   coverFile = null;
-  $("#cover-heading").textContent = "Now, the album art";
-  $("#cover-lead").textContent = "Drag it anywhere on this page, or click to browse. Its colours set the mood from here on.";
-  $("#cover-next").hidden = true;
-  $("#cover-skip").hidden = false;
   $("#dock").hidden = true;
   $("#new-creation").hidden = true;
   ($("#play") as HTMLButtonElement).disabled = true;

@@ -1,6 +1,6 @@
 import { ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, clamp, displayFont, drawFinish, envelope, isBacking } from "./common";
+import { ARABIC, clamp, clockFor, displayFont, drawFinish, drive, envelope, isBacking, musicTime, type Drive } from "./common";
 import { chosenPalette, makeCanvas, mixRGB, paletteParams, rgba, type Palette } from "./palette";
 
 const DIDOT = `Didot, "Bodoni 72", "Hoefler Text", Georgia, serif`;
@@ -39,7 +39,7 @@ function fbm(x: number, y: number): number {
 const inks = new Map<string, { canvas: Canvas; image: ImageData; key: string }>();
 
 /** Ink in water: noise folded into itself twice (domain warping), coloured from the palette. */
-function inkField(gw: number, gh: number, time: number, warp: number, ripple: { age: number; strength: number }, pal: Palette): Canvas {
+function inkField(gw: number, gh: number, time: number, warp: number, ripple: { age: number; strength: number }, pal: Palette, d: Drive): Canvas {
   const size = `${gw}x${gh}`;
   let entry = inks.get(size);
   if (!entry) {
@@ -49,15 +49,30 @@ function inkField(gw: number, gh: number, time: number, warp: number, ripple: { 
   }
   // Thirty updates a second are plenty for something this slow; the preview reuses them between.
   const tq = Math.round(time * 30) / 30;
-  const key = `${tq}|${warp.toFixed(2)}|${ripple.age.toFixed(2)}`;
+  const key = `${tq}|${warp.toFixed(2)}|${ripple.age.toFixed(2)}|${d.bass.toFixed(2)}|${d.mids.toFixed(2)}|${d.highs.toFixed(2)}`;
   if (entry.key === key) return entry.canvas;
   entry.key = key;
   const data = entry.image.data;
   const deep = pal.deep, a0 = pal.accents[0], a1 = pal.accents[1 % pal.accents.length], a2 = pal.accents[2 % pal.accents.length], light = pal.light;
   const aspect = gh / gw;
+  const ccx = 1.5, ccy = 1.5 * aspect;
+  // The music pushes and pulls the water: the low end breathes it in and out from the centre,
+  // the middle twists it, and the top end stirs fine turbulence.
+  const breathe = 1 - 0.22 * d.bass + 0.08 * d.hit;
+  const twist = 0.25 + 1.1 * d.mids;
+  const stir = 0.12 * d.highs;
   for (let y = 0; y < gh; y++) {
     for (let x = 0; x < gw; x++) {
       let px = (x / gw) * 3, py = (y / gh) * 3 * aspect;
+      {
+        const dx = (px - ccx) * breathe, dy = (py - ccy) * breathe;
+        const dist = Math.hypot(dx, dy);
+        const ang = twist * Math.exp(-dist * 0.55) + 0.15 * tq;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        px = ccx + dx * ca - dy * sa;
+        py = ccy + dx * sa + dy * ca;
+        if (stir > 0) { px += stir * (noise(px * 7 + tq, py * 7) - 0.5); py += stir * (noise(px * 7, py * 7 - tq) - 0.5); }
+      }
       if (ripple.strength > 0) {
         const dx = px - 1.5, dy = py - 1.5 * aspect, d = Math.hypot(dx, dy) + 1e-4;
         const push = ripple.strength * Math.sin(d * 9 - ripple.age * 12) * Math.exp(-ripple.age * 2.2) * Math.exp(-d * 0.6);
@@ -71,7 +86,7 @@ function inkField(gw: number, gh: number, time: number, warp: number, ripple: { 
       const body = clamp((v - 0.32) * 2.4) ** 1.6;
       const edge = clamp(Math.hypot(qx, qy) * 0.9 - 0.35) * body;
       const fold = clamp(rx * 1.2 - 0.45) * body;
-      const hi = clamp((v - 0.6) * 3.2) ** 2;
+      const hi = clamp((v - 0.6 + 0.08 * d.highs + 0.06 * d.hit) * 3.2) ** 2;
       let r = deep[0] + (a0[0] - deep[0]) * body, g = deep[1] + (a0[1] - deep[1]) * body, b = deep[2] + (a0[2] - deep[2]) * body;
       r += (a1[0] - r) * edge * 0.6; g += (a1[1] - g) * edge * 0.6; b += (a1[2] - b) * edge * 0.6;
       r += (a2[0] - r) * fold * 0.35; g += (a2[1] - g) * fold * 0.35; b += (a2[2] - b) * fold * 0.35;
@@ -88,9 +103,11 @@ function drawInk(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, env:
   const { width: W, height: H, features: f } = frame;
   const motion = Number(frame.params.motion ?? 0.6);
   const gw = W > H ? 200 : 140, gh = Math.round((gw * H) / W);
-  const warp = 2.2 + (1.4 * f.mood[0] + 1.2 * f.energy) * motion * 1.6;
+  const d = drive(frame);
+  const scaled: Drive = { bass: d.bass * motion * 1.4, mids: d.mids * motion * 1.4, highs: d.highs * motion * 1.4, hit: d.hit * motion };
+  const warp = 2.2 + (1.6 * d.bass + 1.2 * f.energy) * motion * 1.6;
   const ripple = Number.isFinite(f.sinceBeat) && f.sinceBeat < 1.6
-    ? { age: f.sinceBeat, strength: 0.08 * Number(frame.params.ripples ?? 0.6) * (0.4 + f.mood[0]) }
+    ? { age: f.sinceBeat, strength: 0.16 * Number(frame.params.ripples ?? 0.6) * (0.4 + d.bass) }
     : { age: 0, strength: 0 };
   const speed = 0.35 + 0.35 * motion;
   const paint = (time: number, alpha: number) => {
@@ -98,7 +115,7 @@ function drawInk(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, env:
     ctx.globalAlpha = alpha;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(inkField(gw, gh, time * speed, warp, ripple, pal) as CanvasImageSource, 0, 0, W, H);
+    ctx.drawImage(inkField(gw, gh, time * speed, warp, ripple, pal, scaled) as CanvasImageSource, 0, 0, W, H);
     ctx.restore();
   };
   ctx.fillStyle = rgba(pal.deep, 1);
@@ -108,7 +125,8 @@ function drawInk(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, env:
     paint(frame.local, 1);
     paint(frame.local - frame.duration, frame.local / frame.duration);
   } else {
-    paint(frame.t, 1);
+    // It flows on the song's own clock: faster when the music is louder.
+    paint(musicTime(frame, clockFor(frame)), 1);
   }
   // The song's loudness lights the water from within.
   const glow = ctx.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, Math.max(W, H) * 0.7);

@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { ARABIC, LYRIC_FONT, TAU, clamp, clockFor, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
+import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
 import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette } from "./palette";
 
 type Canvas = ReturnType<typeof makeCanvas>;
@@ -134,7 +134,8 @@ function drawCaustics(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette,
   if (amount <= 0) return;
   const { width: W, height: H, features: f } = frame;
   const gw = 200, gh = Math.round((gw * H) / W);
-  const zoom = W > H ? 3.4 : 2.2;
+  // The light web tightens and loosens with the low end.
+  const zoom = (W > H ? 3.4 : 2.2) * (1 - 0.1 * drive(frame).bass);
   const speed = 0.5;
   const tint = mixRGB(pal.light, [255, 255, 255], 0.45);
   const strength = (0.35 + 0.4 * f.energy + 0.2 * f.mood[2]) * amount * env;
@@ -163,7 +164,7 @@ function drawCaustics(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette,
     paint(frame.local, 1 - w);
     paint(frame.local - frame.duration, w);
   } else {
-    paint(frame.t, 1);
+    paint(frame.features.flow, 1);
   }
 }
 
@@ -408,7 +409,7 @@ export const pool: Style = {
     const pal = hasCover && frame.params.prismaColours !== true ? paletteOf(frame.cover!) : PRISMA_PALETTE;
     const L = layout(frame, hasCover);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    const clock = musicClock(frame);
     const centre = L.card ? { x: L.card.x + L.card.w / 2, y: L.card.y + L.card.h / 2 } : { x: frame.width / 2, y: frame.height * 0.45 };
     ctx.save();
     drawWater(ctx, frame, pal, clock, env.intro);

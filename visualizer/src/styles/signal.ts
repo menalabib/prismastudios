@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { ARABIC, TAU, clamp, drawFinish, envelope, isBacking } from "./common";
+import { ARABIC, TAU, clamp, drawFinish, drive, envelope, isBacking } from "./common";
 import { chosenPalette, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 const MONO = `Menlo, Monaco, "Courier New", monospace`;
@@ -99,72 +99,145 @@ function beamStroke(ctx: CanvasRenderingContext2D, beam: RGB, width: number, alp
   ctx.shadowBlur = 0;
 }
 
-/** The figure: the sound plotted against itself a moment later, turned 45°. Older points fade, like phosphor. */
-function drawFigure(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, beam: RGB, env: number): void {
+/** A two-pole low-pass of the mid signal, so a band of the song can be drawn as a clean line. */
+function lowpass(smp: { left: Float32Array; right: Float32Array; sampleRate: number }, cutoff: number): Float32Array {
+  const n = smp.left.length;
+  const a = 1 - Math.exp((-TAU * cutoff) / smp.sampleRate);
+  const out = new Float32Array(n);
+  let y1 = 0, y2 = 0;
+  for (let i = 0; i < n; i++) {
+    y1 += a * ((smp.left[i] + smp.right[i]) * 0.5 - y1);
+    y2 += a * (y1 - y2);
+    out[i] = y2;
+  }
+  return out;
+}
+
+/** The period of the strongest repeating shape in x, in samples, by autocorrelation. */
+function period(x: Float32Array, from: number, minLag: number, maxLag: number): number {
+  let best = minLag, bestScore = -Infinity;
+  const len = Math.min(2048, x.length - from - maxLag);
+  for (let lag = minLag; lag <= maxLag; lag += 2) {
+    let s = 0;
+    for (let i = 0; i < len; i += 3) s += x[from + i] * x[from + i + lag];
+    if (s > bestScore) { bestScore = s; best = lag; }
+  }
+  return best;
+}
+
+function peakOf(x: Float32Array, from: number, to: number): number {
+  let p = 1e-5;
+  for (let i = from; i < to; i++) p = Math.max(p, Math.abs(x[i]));
+  return p;
+}
+
+/**
+ * The scope's picture: the body of the sound wrapped into rings, newest outermost and the
+ * moments before it inside, fading; the bass at the centre as a clean figure tuned to its own
+ * pitch; and the highs as sparks along the outer ring.
+ */
+function drawFigure(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, beam: RGB, accent: RGB, env: number): void {
   const smp = frame.samples;
   if (!smp) return;
+  const d = drive(frame);
   const r = L.scope;
-  const n = smp.left.length;
-  const tau = Math.max(4, Math.round(smp.sampleRate / (TAU * 240)));
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-  // Smoothed a little, so the beam draws flowing loops rather than every bit of hiss.
-  const k = 10;
-  const midS = new Float32Array(n), sideS = new Float32Array(n);
-  let accM = 0, accS = 0;
-  for (let i = 0; i < n; i++) {
-    accM += (smp.left[i] + smp.right[i]) * 0.5;
-    accS += (smp.left[i] - smp.right[i]) * 0.5;
-    if (i >= k) { accM -= (smp.left[i - k] + smp.right[i - k]) * 0.5; accS -= (smp.left[i - k] - smp.right[i - k]) * 0.5; }
-    midS[i] = accM / Math.min(k, i + 1);
-    sideS[i] = accS / Math.min(k, i + 1);
-  }
-  const mid = (i: number) => midS[i];
-  const side = (i: number) => sideS[i];
-  const segments = 8;
-  const per = Math.floor((n - tau) / segments);
-  let peak = 1e-4;
-  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(midS[i]) + Math.abs(sideS[i]) * 0.6);
-  const size = (r.w * 0.34) * (0.45 + 0.55 * frame.features.level) / peak;
+  const R = r.w * 0.36 * (1 + 0.04 * d.hit);
+  const n = smp.left.length;
+  const body = lowpass(smp, 380);
+  const bass = lowpass(smp, 120);
+  const chunk = 2048;
+  const rings = Math.floor((n - 512) / chunk);
+  const bodyPeak = peakOf(body, 512, n);
+  const lw = Math.max(1.2, 2.2 * L.scale);
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(r.x, r.y, r.w, r.h, r.w * 0.04);
   ctx.clip();
   ctx.globalCompositeOperation = "lighter";
   ctx.lineJoin = "round";
-  for (let sgm = 0; sgm < segments; sgm++) {
+  // Rings of the recent past: each one 43 ms of the song wrapped once around the circle.
+  for (let k = 0; k < rings; k++) {
+    const age = rings - 1 - k; // 0 is now
+    const start = 512 + k * chunk;
+    const radius = R * (1 - age * 0.17);
+    const amp = R * (0.16 + 0.22 * frame.features.level) / bodyPeak;
+    const turn = frame.features.flow * 0.15 + age * 0.35;
+    const blend = 64; // the ring's end eases into its start, so it closes without a seam
     ctx.beginPath();
-    for (let i = sgm * per; i <= (sgm + 1) * per && i + tau < n; i += 2) {
-      const a = mid(i) + side(i) * 0.6, b = mid(i + tau) - side(i) * 0.6;
-      const x = cx + ((a - b) / Math.SQRT2) * size;
-      const y = cy - ((a + b) / Math.SQRT2) * size;
-      if (i === sgm * per) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    for (let j = 0; j <= chunk; j += 4) {
+      const i = start + (j % chunk);
+      let v = body[i];
+      if (j > chunk - blend) v = v + (body[start + (j - chunk + blend)] - v) * ((j - (chunk - blend)) / blend);
+      const a = turn + (j / chunk) * TAU;
+      const rr = radius + v * amp;
+      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+      if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    beamStroke(ctx, beam, Math.max(1.2, 2.2 * L.scale), env * (0.18 + 0.82 * ((sgm + 1) / segments) ** 2));
+    ctx.closePath();
+    beamStroke(ctx, beam, lw * (age === 0 ? 1 : 0.8), env * (age === 0 ? 1 : 0.55 / (age + 0.6)) * (0.7 + 0.3 * d.hit));
+  }
+  // The bass at the centre: plotted against itself a quarter period later, so its loops close.
+  const from = n - 2048 - 1400;
+  const per = period(bass, from, 160, 1300);
+  const tau = Math.max(8, Math.round(per / 4));
+  const bassPeak = peakOf(bass, from, n);
+  const size = R * 0.6 * (0.4 + 0.6 * d.bass) / bassPeak;
+  ctx.beginPath();
+  for (let i = from; i + tau < n; i += 3) {
+    const a = bass[i], b = bass[i + tau];
+    const x = cx + a * size, y = cy - b * size;
+    if (i === from) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  beamStroke(ctx, accent, lw * 1.1, env * (0.55 + 0.45 * d.bass));
+  // Highs as sparks where the top end flares along the newest ring.
+  const newest = 512 + (rings - 1) * chunk;
+  let hp = 0;
+  for (let j = 0; j < chunk; j += 64) {
+    let e = 0;
+    for (let i = newest + j; i < newest + j + 64; i++) {
+      const raw = (smp.left[i] + smp.right[i]) * 0.5;
+      e = Math.max(e, Math.abs(raw - body[i]));
+    }
+    hp = Math.max(hp, e);
+  }
+  ctx.fillStyle = rgba(mixRGB(beam, [255, 255, 255], 0.6), 1);
+  for (let j = 0; j < chunk; j += 64) {
+    let e = 0;
+    for (let i = newest + j; i < newest + j + 64; i++) e = Math.max(e, Math.abs((smp.left[i] + smp.right[i]) * 0.5 - body[i]));
+    const s = (e / (hp + 1e-5)) ** 3 * d.highs;
+    if (s < 0.15) continue;
+    const a = frame.features.flow * 0.15 + (j / chunk) * TAU;
+    const rr = R + body[newest + j] * (R * (0.16 + 0.22 * frame.features.level) / bodyPeak);
+    ctx.globalAlpha = env * s;
+    ctx.shadowColor = rgba(beam, 1);
+    ctx.shadowBlur = 12 * L.scale;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, (1.5 + 3 * s) * L.scale, 0, TAU);
+    ctx.fill();
   }
   ctx.restore();
 }
 
-/** The waveform, triggered on a rising zero crossing so it holds still like a real scope. */
+/** The body of the sound over time, triggered on a rising zero crossing so it holds still like a real scope. */
 function drawTrace(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, beam: RGB, env: number): void {
   const smp = frame.samples;
   if (!smp) return;
   const r = L.trace;
-  const n = smp.left.length;
-  const mid = (i: number) => (smp.left[i] + smp.right[i]) * 0.5;
-  const span = Math.floor(n * 0.55);
-  let start = 0;
-  for (let i = 1; i < n - span; i++) if (mid(i - 1) < 0 && mid(i) >= 0) { start = i; break; }
-  let peak = 1e-4;
-  for (let i = start; i < start + span; i++) peak = Math.max(peak, Math.abs(mid(i)));
-  const amp = (r.h * 0.42) / peak * (0.5 + 0.5 * frame.features.level);
+  const body = lowpass(smp, 900);
+  const n = body.length;
+  const span = 4096;
+  let start = n - span - 2048;
+  for (let i = start; i < n - span; i++) if (body[i - 1] < 0 && body[i] >= 0) { start = i; break; }
+  const amp = (r.h * 0.42) / peakOf(body, start, start + span) * (0.5 + 0.5 * frame.features.level);
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(r.x, r.y, r.w, r.h, Math.min(r.w, r.h) * 0.04);
   ctx.clip();
   ctx.globalCompositeOperation = "lighter";
   ctx.beginPath();
-  for (let k = 0; k < span; k += 2) {
-    const x = r.x + (k / span) * r.w, y = r.y + r.h / 2 - mid(start + k) * amp;
+  for (let k = 0; k < span; k += 4) {
+    const x = r.x + (k / span) * r.w, y = r.y + r.h / 2 - body[start + k] * amp;
     if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   beamStroke(ctx, beam, Math.max(1.2, 2 * L.scale), env);
@@ -279,12 +352,13 @@ export const signal: Style = {
   draw(ctx, frame) {
     const pal = chosenPalette(frame.params, PHOSPHOR);
     const beam = mixRGB(pal.accents[0], pal.light, 0.25);
+    const accent = mixRGB(pal.accents[2 % pal.accents.length], pal.light, 0.35);
     const env = envelope(frame);
     const L = layout(frame);
     const showText = frame.preset.text && frame.params.showText !== false;
     ctx.save();
     drawScreen(ctx, frame, pal, L, beam, env.intro);
-    drawFigure(ctx, frame, L, beam, env.intro);
+    drawFigure(ctx, frame, L, beam, accent, env.intro);
     drawTrace(ctx, frame, L, beam, env.intro);
     if (frame.preset.text) drawHeader(ctx, frame, L, beam, env.text, showText);
     drawReadout(ctx, frame, L, beam, env.text);

@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { ARABIC, TAU, clamp, clockFor, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
+import { ARABIC, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
 import { PRISMA_PALETTE, blurredOf, mixRGB, paletteOf, rgba, type Palette, type RGB } from "./palette";
 
 const SERIF = `"Hoefler Text", Baskerville, Georgia, serif`;
@@ -114,7 +114,7 @@ function drawPlant(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, cl
   const flutter = 0.15 + 0.6 * (f.mood[4] + f.mood[5]) / 2;
   const stem = mixRGB([46, 62, 36], pal.deep, 0.35);
   const sway = (p: Point) => {
-    const k = p.depth * 0.006 * motion;
+    const k = p.depth * 0.006 * motion * (0.6 + 1.2 * drive(frame).bass);
     return { x: (p.x + k * Math.sin(clock.t * clock.speed(0.7) + p.y * 6)) * W, y: (p.y + k * 0.5 * Math.cos(clock.t * clock.speed(0.55) + p.x * 5)) * W };
   };
   ctx.save();
@@ -438,7 +438,7 @@ export const bloom: Style = {
     const pal = hasCover && frame.params.prismaColours !== true ? paletteOf(frame.cover!) : PRISMA_PALETTE;
     const L = layout(frame, hasCover);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    const clock = musicClock(frame);
     // The garden grows across the video; a loop shows it fully grown.
     const growth = frame.preset.loop ? 1 : 0.18 + 0.82 * ease(clamp(frame.local / Math.max(1, frame.duration)));
     ctx.save();

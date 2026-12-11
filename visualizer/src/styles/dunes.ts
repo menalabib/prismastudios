@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { ARABIC, LYRIC_FONT, TAU, clamp, clockFor, displayFont, drawFinish, envelope, isBacking, prng, type Clock } from "./common";
+import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, type Clock } from "./common";
 import { PRISMA_PALETTE, makeCanvas, mixRGB, paletteOf, rgba, type Palette } from "./palette";
 
 /* ---------- noise ---------- */
@@ -106,7 +106,7 @@ function duneHeight(d: Dune, x: number, shift: number, music: Float32Array | nul
   if (music) {
     // The front ridge leans gently on the spectrum, mirrored from the middle.
     const m = Math.abs(x - 0.5) * 2;
-    h += 0.35 * music[Math.min(music.length - 1, Math.floor(m * music.length * 0.8))];
+    h += 0.6 * music[Math.min(music.length - 1, Math.floor(m * music.length * 0.8))];
   }
   return h;
 }
@@ -194,7 +194,7 @@ function drawWind(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clo
   const { width: W, height: H, features: f } = frame;
   const rim = mixRGB(pal.light, [255, 222, 180], 0.5);
   const gust = f.pulse * 0.02;
-  const density = 0.25 + 0.75 * f.energy;
+  const density = 0.2 + 0.5 * f.energy + 0.5 * drive(frame).highs;
   for (const g of GRAINS) {
     if (g.lift > density) continue;
     const run = clock.speed(TAU * g.speed) / TAU;
@@ -419,7 +419,7 @@ export const dunes: Style = {
     const pal = hasCover && frame.params.prismaColours !== true ? paletteOf(frame.cover!) : PRISMA_PALETTE;
     const L = layout(frame, hasCover);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    const clock = musicClock(frame);
     ctx.save();
     drawSky(ctx, frame, L, pal, env.intro);
     if (L.card) drawCard(ctx, frame, L.card, pal, clock, env);

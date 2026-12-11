@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, LYRIC_FONT, TAU, clamp, clockFor, displayFont, drawFinish, envelope, isBacking, prng, type Clock } from "./common";
+import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, type Clock } from "./common";
 import { chosenPalette, makeCanvas, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 type Canvas = ReturnType<typeof makeCanvas>;
@@ -59,6 +59,7 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   const usable = spec.length * 0.8;
   const flare = Number.isFinite(f.sinceBeat) ? Math.exp(-f.sinceBeat / 0.5) : 0;
   const lift = (0.7 + 0.55 * f.energy) * (1 + 0.25 * flare);
+  const mids = drive(frame).mids;
   const s = (w: number) => clock.t * clock.speed(w);
   const wide = W > H;
   const curtains = [
@@ -72,7 +73,8 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
       // The hem waves slowly; the music lifts it, mirrored from the middle so bass sits at the centre.
       const m = Math.abs(u - 0.5) * 2;
       const v = spec[Math.min(spec.length - 1, Math.floor(m * usable))];
-      const hem = c.base + 0.05 * Math.sin(u * 5.1 + s(0.09) + c.phase) + 0.025 * Math.sin(u * 13.7 - s(0.14) + c.phase * 2);
+      const sway = 1 + 1.2 * mids;
+      const hem = c.base + 0.05 * sway * Math.sin(u * 5.1 + s(0.09) + c.phase) + 0.025 * sway * Math.sin(u * 13.7 - s(0.14) + c.phase * 2);
       const height = c.height * (0.35 + 0.9 * v) * lift;
       const rays = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(u * 61 + s(0.8) + c.phase)) * (0.6 + 0.4 * Math.sin(u * 23 - s(0.5)));
       const hemY = hem * gh, top = (hem - height) * gh, ceiling = (hem - height * 1.6) * gh;
@@ -233,7 +235,7 @@ export const aurora: Style = {
   draw(ctx, frame) {
     const pal = chosenPalette(frame.params, 0);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    const clock = musicClock(frame);
     const { width: W, height: H, safeArea: s } = frame;
     const wide = W > H;
     const scale = wide ? H / 1080 : W / 1080;

@@ -1,6 +1,6 @@
 import { ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, TAU, clamp, clockFor, displayFont, drawFinish, envelope, isBacking, wave, type Clock } from "./common";
+import { ARABIC, TAU, clamp, musicClock, displayFont, drawFinish, envelope, isBacking, wave, type Clock } from "./common";
 import { chosenPalette, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 const LATIN = `"Hoefler Text", Baskerville, Georgia, serif`;
@@ -93,9 +93,11 @@ function drawRosette(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, 
   const motion = Number(frame.params.motion ?? 0.5);
   const gold = goldGradient(ctx, pal, cx, cy, R);
   const w = Math.max(1.2, R * 0.012);
-  const turn = (period: number) => clock.t * clock.speed(TAU / period) * (0.3 + motion);
+  // Each layer turns steadily, and on the beat ticks a little in its own direction and settles, like clockwork.
+  const tick = (Number.isFinite(f.sinceBeat) ? Math.exp(-f.sinceBeat / 0.3) : 0) * 0.14 * (0.4 + motion);
+  const turn = (period: number) => clock.t * clock.speed(TAU / period) * (0.3 + motion) + Math.sign(period) * tick;
   // Each ring breathes with its own part of the spectrum, low in the middle, high at the rim.
-  const breathe = (band: number) => 1 + 0.07 * f.mood[band];
+  const breathe = (band: number) => 1 + 0.16 * f.mood[band];
   ctx.save();
   ctx.lineJoin = "round";
   // Soft halo of light behind it.
@@ -305,7 +307,7 @@ export const andalus: Style = {
   draw(ctx, frame) {
     const pal = chosenPalette(frame.params, 1);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    const clock = musicClock(frame);
     const { width: W, height: H, safeArea: s } = frame;
     const wide = W > H;
     const scale = wide ? H / 1080 : W / 1080;

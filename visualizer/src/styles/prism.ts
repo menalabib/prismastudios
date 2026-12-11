@@ -1,5 +1,5 @@
 import { ARABIC_FONT, ease } from "../brand";
-import { ARABIC, LYRIC_FONT, TAU, clamp, clockFor, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
+import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
 import { PRISMA_PALETTE, blurredOf, mixRGB, paletteOf, rgba, type Palette } from "./palette";
 
@@ -73,7 +73,8 @@ function drawField(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, cl
       ctx.translate(W / 2 + W * 0.06 * motion * wave(clock, driftPeriod, phase), H / 2 + H * 0.04 * motion * wave(clock, driftPeriod * 1.3, phase + 1));
       ctx.rotate(clock.t * clock.speed(TAU / rotPeriod) * (0.4 + motion));
       if (i > 0) ctx.scale(-1, 1);
-      const s = big * k;
+      // The field breathes with the low end.
+      const s = big * k * (1 + 0.07 * drive(frame).bass);
       ctx.drawImage(art, -s / 2, -s / 2, s, s);
       ctx.restore();
     });
@@ -131,7 +132,7 @@ function drawBokeh(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, cl
     const rise = clock.speed(TAU * o.speed * o.z) / TAU;
     const y = (((o.y - clock.t * rise) % 1) + 1) % 1;
     const x = o.x + o.sway * Math.sin(clock.t * clock.speed(0.35 + o.z * 0.3) + o.phase);
-    const level = f.mood[o.band] ** 1.4;
+    const level = clamp(f.mood[o.band] * 1.25) ** 1.3;
     const beat = o.band < 2 ? flare * 0.5 : 0;
     const a = (0.08 + 0.3 * level + 0.18 * beat) * (0.35 + 0.65 * o.z) * amount * env;
     if (a < 0.004) continue;
@@ -516,7 +517,7 @@ export const prism: Style = {
     const pal = hasCover && frame.params.prismaColours !== true ? paletteOf(frame.cover!) : PRISMA_PALETTE;
     const L = layout(frame, hasCover, showText);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    const clock = musicClock(frame);
     ctx.save();
     drawField(ctx, frame, pal, clock, env.intro);
     drawRays(ctx, frame, pal, clock, env.intro);

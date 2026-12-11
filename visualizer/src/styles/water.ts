@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { ARABIC, TAU, clamp, clockFor, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
+import { ARABIC, TAU, clamp, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
 import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette } from "./palette";
 
 const SERIF = `"Hoefler Text", Baskerville, Georgia, serif`;
@@ -327,7 +327,7 @@ export const water: Style = {
     const pal = hasCover && frame.params.prismaColours !== true ? paletteOf(frame.cover!) : PRISMA_PALETTE;
     const L = layout(frame, hasCover);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    const clock = musicClock(frame);
     // Everything above the water is drawn once off screen, then shown and mirrored.
     const scene = sceneCanvas(frame.width, frame.height);
     const sc = scene.getContext("2d") as CanvasRenderingContext2D;

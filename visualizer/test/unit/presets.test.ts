@@ -20,7 +20,7 @@ function fakeTrack(seconds: number, fps = 30, bins = 64): FeatureTrack {
   const bands = Array.from({ length: BAND_COUNT }, (_, k) => wave(k));
   return {
     fps, frameCount, duration: seconds, sampleRate: 48000,
-    rms: wave(0), bandEnergy: bands, level: wave(1), bands, bins, spectrum,
+    rms: wave(0), bandEnergy: bands, level: wave(1), flow: wave(2), bands, bins, spectrum,
     onsets: [], beats: grid(120, seconds), bpm: 120, peaks: new Float32Array(100),
   };
 }

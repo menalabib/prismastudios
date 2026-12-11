@@ -111,3 +111,28 @@ export function drawFinish(ctx: CanvasRenderingContext2D, frame: Frame, outro: n
   }
 }
 
+
+/** The music as four smooth drives, 0..1: low end, middle, top, and a hit that decays after each beat. */
+export interface Drive { bass: number; mids: number; highs: number; hit: number }
+
+export function drive(frame: Frame): Drive {
+  const m = frame.features.mood;
+  const f = frame.features;
+  return {
+    bass: clamp(m[0] * 0.65 + m[1] * 0.45),
+    mids: clamp((m[2] + m[3]) * 0.6),
+    highs: clamp((m[4] + m[5]) * 0.6),
+    hit: Number.isFinite(f.sinceBeat) ? Math.exp(-f.sinceBeat / 0.35) : 0,
+  };
+}
+
+/** Music time for motion: the song's own clock (faster when loud), or the plain loop clock in a loop. */
+export function musicTime(frame: Frame, clock: Clock): number {
+  return frame.preset.loop ? clock.t : frame.features.flow;
+}
+
+/** Like clockFor, but in a song it runs on music time, so ambient motion quickens with the music. */
+export function musicClock(frame: Frame): Clock {
+  if (frame.preset.loop) return clockFor(frame);
+  return { t: frame.features.flow, speed: (w) => w };
+}

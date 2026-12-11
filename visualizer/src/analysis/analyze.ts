@@ -55,6 +55,17 @@ function dbPercentile(db: Float32Array, offset: number, stride: number): number 
   return values[Math.min(values.length - 1, Math.floor(NORM_PERCENTILE * (values.length - 1)))];
 }
 
+/** Seconds of "music time": a clock that runs at a third of real time in silence and faster as the song gets louder. */
+function musicClock(level: Float32Array, fps: number): Float32Array {
+  const out = new Float32Array(level.length);
+  let t = 0;
+  for (let i = 0; i < level.length; i++) {
+    t += (0.35 + 1.3 * level[i]) / fps;
+    out[i] = t;
+  }
+  return out;
+}
+
 function percentile(values: Float32Array, q: number, floor = 0): number {
   let count = 0;
   for (let i = 0; i < values.length; i++) if (values[i] > floor) count++;
@@ -254,6 +265,7 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
 
   const bpm = estimateTempo(env, hopSec);
 
+  const level = normalise(rms);
   return {
     fps,
     frameCount,
@@ -261,7 +273,8 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
     sampleRate,
     rms,
     bandEnergy,
-    level: normalise(rms),
+    level,
+    flow: musicClock(level, fps),
     bands: bandEnergy.map(normalise),
     bins,
     spectrum,

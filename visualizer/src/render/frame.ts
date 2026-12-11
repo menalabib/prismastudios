@@ -110,6 +110,7 @@ export function featuresAt(track: FeatureTrack, beats: number[], t: number): Fra
   return {
     level: mix(track.level), bands, mood: moodAt(track, pos), spectrum, peaks: peaksAt(track, pos, spectrum),
     energy: windowMean(track.level, track.fps, pos, ENERGY_WINDOW),
+    flow: mix(track.flow),
     echo: spectrumAtPos(track, pos - ECHO_DELAY * track.fps),
     ...pulseAt(beats, t),
   };
@@ -133,6 +134,7 @@ function blend(a: FrameFeatures, b: FrameFeatures, w: number): FrameFeatures {
     peaks,
     echo,
     energy: lerp(a.energy, b.energy),
+    flow: a.flow,
     pulse: lerp(a.pulse, b.pulse),
     beatPhase: w < 0.5 ? a.beatPhase : b.beatPhase,
     beatIndex: w < 0.5 ? a.beatIndex : b.beatIndex,
@@ -166,7 +168,7 @@ export function buildFrame(scene: Scene, index: number): Frame {
   };
 }
 
-const SAMPLE_WINDOW = 2048;
+const SAMPLE_WINDOW = 8192;
 
 /** The song's samples just before t, without copying. */
 function samplesAt(scene: Scene, t: number): FrameSamples | null {

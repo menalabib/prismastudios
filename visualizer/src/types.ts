@@ -7,6 +7,7 @@ export interface FeatureTrack {
   rms: Float32Array;           // raw linear RMS per frame
   bandEnergy: Float32Array[];  // BAND_COUNT arrays of raw energy per frame
   level: Float32Array;         // 0..1 loudness per frame, normalised to the song
+  flow: Float32Array;          // music time in seconds: runs faster when the song is louder, for motion that follows it
   bands: Float32Array[];       // BAND_COUNT arrays, 0..1 per band, normalised to the song
   bins: number;
   spectrum: Float32Array;      // frameCount * bins, 0..1, attack/release smoothed
@@ -77,6 +78,7 @@ export interface FrameFeatures {
   beatIndex: number;     // index of the last beat at or before t, -1 before the first
   sinceBeat: number;     // seconds since that beat
   energy: number;        // 0..1, loudness over the last few seconds: verses low, choruses high
+  flow: number;          // music time (see FeatureTrack.flow)
   echo: Float32Array;    // bins, the spectrum a moment earlier, for trails
 }
 

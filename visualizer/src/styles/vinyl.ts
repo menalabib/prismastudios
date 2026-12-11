@@ -1,6 +1,6 @@
 import { ARABIC_FONT, DISPLAY_FONT, SPECTRUM, ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, TAU, clamp, clockFor, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
+import { ARABIC, TAU, clamp, clockFor, drawFinish, envelope, isBacking, musicClock, prng, wave, type Clock } from "./common";
 import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette, type RGB } from "./palette";
 
 const TYPE_FONT = `"American Typewriter", "Courier New", Courier, monospace`;
@@ -466,7 +466,9 @@ export const vinyl: Style = {
     const pal = hasCover && frame.params.prismaColours !== true ? paletteOf(frame.cover!) : PRISMA_PALETTE;
     const L = layout(frame, showText);
     const env = envelope(frame);
-    const clock = clockFor(frame);
+    // The record keeps a true 33⅓; the room, the dust and the sleeve move with the music.
+    const turntable = clockFor(frame);
+    const clock = musicClock(frame);
     const motion = Number(frame.params.motion ?? 0.5);
     // The record slides out of its sleeve as the video begins.
     const out = frame.preset.intro ? ease(clamp((frame.local - 0.3) / 2)) : 1;
@@ -479,7 +481,7 @@ export const vinyl: Style = {
     drawRoom(ctx, frame, pal, clock, env.intro);
     ctx.globalAlpha = env.intro;
     drawHalo(ctx, frame, pal, dx, dy, L.disc.r, out * env.intro);
-    drawRecord(ctx, frame, pal, clock, dx, dy, L.disc.r);
+    drawRecord(ctx, frame, pal, turntable, dx, dy, L.disc.r);
     ctx.globalAlpha = 1;
     drawSleeve(ctx, frame, pal, cx + fx, cy + fy, size, turn, env.intro);
     drawNotes(ctx, frame, L, pal, env.text, showText);

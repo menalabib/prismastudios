@@ -1,5 +1,5 @@
 import "./app.css";
-import { analyze } from "./analysis/analyze";
+import { analyzeInBackground } from "./analysis/run";
 import { decodeSong, type Song } from "./audio";
 import { exportSupport, exportVideo } from "./export/encode";
 import { ensureFonts } from "./fonts";
@@ -138,7 +138,7 @@ async function loadSong(file: Blob, name: string, resume?: Session): Promise<voi
     }
     const song = await decodeSong(await file.arrayBuffer());
     await ensureFonts();
-    const track = analyze(song.mono, song.buffer.sampleRate, { fps: 30 });
+    const track = await analyzeInBackground(song.mono, song.buffer.sampleRate, 30);
     state.song = song;
     state.track = track;
     state.fileName = name;
@@ -772,6 +772,14 @@ dropZone($("#cover-drop"), $<HTMLInputElement>("#cover-file"), isImage, (f) => v
 // The whole page takes a dropped song or image, with a veil saying what it will do.
 let dragDepth = 0;
 const veil = $("#drop-veil");
+function hideVeil(): void {
+  dragDepth = 0;
+  veil.classList.remove("on");
+  veil.hidden = true;
+}
+// Capture phase: runs before any drop zone handles the drop and stops it.
+document.addEventListener("drop", hideVeil, true);
+document.addEventListener("dragend", hideVeil, true);
 document.addEventListener("dragenter", (e) => {
   if (!e.dataTransfer?.types.includes("Files")) return;
   dragDepth++;
@@ -781,14 +789,11 @@ document.addEventListener("dragenter", (e) => {
   requestAnimationFrame(() => veil.classList.add("on"));
 });
 document.addEventListener("dragleave", () => {
-  if (--dragDepth <= 0) { dragDepth = 0; veil.classList.remove("on"); veil.hidden = true; }
+  if (--dragDepth <= 0) hideVeil();
 });
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault();
-  dragDepth = 0;
-  veil.classList.remove("on");
-  veil.hidden = true;
   const f = e.dataTransfer?.files[0];
   if (f && isAudio(f)) void loadSong(f, f.name);
   else if (f && isImage(f)) void loadCover(f);

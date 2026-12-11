@@ -34,10 +34,13 @@ Then open http://localhost:5179 in Chrome.
      - **Still Water** — the art mirrored in a dark pool, with ripples on the beat; lyrics rest on the waterline.
      - **Bloom** — a garden grows around the art; lyrics grow in and fall like petals.
    - **Built from the music alone** — no artwork needed; pick a palette (Prisma, Gold, Dusk, Ocean, Ember, Mono, Phosphor, or two colours of your own):
-     - **Andalus** — gold arabesque: a turning rosette and light through a carved screen; lyrics drawn in a gilded frame, Arabic in Naskh.
-     - **Aurora** — northern lights over a starry sky; lyrics glow like starlight.
-     - **Signal** — a phosphor oscilloscope drawing the song's own waveform; lyrics typed on the readout.
-     - **Ink** — ink swirling through water; lyrics condense out of smoke and dissolve back into it.
+     - **Andalus** — an endless zoom through gold arabesque rosettes, with light waves through the carved screen on the beat; lyrics in a gilded frame, Arabic in Naskh.
+     - **Aurora** — northern lights over a lake, pulses racing along the curtains on the beat and shooting stars with the highs; lyrics glow like starlight.
+     - **Signal** — a tunnel through the song's own waveform over a neon floor; lyrics typed on the readout.
+     - **Ink** — ink swirling through water, with a new drop of colour on each beat; lyrics condense out of smoke and dissolve back into it.
+     - **Resonance** — sand on a vibrating plate, shaken into a new Chladni figure by each chord; lyrics are poured in sand as they're sung.
+     - **Verse** — each lyric line set as its own full-frame poster, words landing as they're sung. Best with lyrics.
+     - **Portrait** — the song paints itself in flowing strokes that stay; the video ends on the finished painting, hung with its label, and Export can save it as a PNG.
 
    Skipping the art step leaves only the second group available.
 5. **Export** — one format, or all three. Files download as `Title - Format.mp4`.

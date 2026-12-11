@@ -1,6 +1,7 @@
 import { BAND_COUNT, BAND_EDGES, type FeatureTrack } from "../types";
 import { estimateTempo, OnsetDetector, pickOnsets, trackBeats } from "./beats";
 import { hann, RealFFT } from "./fft";
+import { analyzeHarmony } from "./harmony";
 import { attackRelease } from "./smooth";
 
 export const FFT_SIZE = 2048;
@@ -266,6 +267,8 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
   const bpm = estimateTempo(env, hopSec);
 
   const level = normalise(rms);
+  const beats = trackBeats(env, hopSec, bpm);
+  const harmony = analyzeHarmony(samples, sampleRate, fps, frameCount, beats, level);
   return {
     fps,
     frameCount,
@@ -279,8 +282,10 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
     bins,
     spectrum,
     onsets: pickOnsets(env, hopSec),
-    beats: trackBeats(env, hopSec, bpm),
+    beats,
     bpm,
     peaks: computePeaks(samples),
+    chroma: harmony.chroma,
+    chords: harmony.chords,
   };
 }

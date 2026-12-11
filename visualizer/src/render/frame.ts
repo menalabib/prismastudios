@@ -1,7 +1,7 @@
 import { lineAt } from "../lyrics/timeline";
 import { LOOP_FADE } from "../presets";
 import { BAND_COUNT } from "../types";
-import type { FeatureTrack, Frame, FrameFeatures, FrameSamples, Lyrics, Preset, Range, StyleParams } from "../types";
+import type { ChordAt, FeatureTrack, Frame, FrameFeatures, FrameSamples, Lyrics, Preset, Range, StyleParams } from "../types";
 
 /** Everything that decides how a frame looks, apart from its time. */
 export interface Scene {
@@ -97,6 +97,22 @@ function moodAt(track: FeatureTrack, pos: number): number[] {
   });
 }
 
+function chromaAt(track: FeatureTrack, pos: number): Float32Array {
+  const i = Math.round(clamp(pos, 0, track.frameCount - 1));
+  return track.chroma.subarray(i * 12, i * 12 + 12);
+}
+
+function chordAt(track: FeatureTrack, t: number): ChordAt {
+  const chords = track.chords;
+  let lo = 0, hi = chords.length - 1, found = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (chords[mid].time <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  const c = chords[found];
+  return { index: found, root: c.root, minor: c.minor, since: t - c.time, level: c.level };
+}
+
 /** Features at song time t, interpolated between analysis frames. */
 export function featuresAt(track: FeatureTrack, beats: number[], t: number): FrameFeatures {
   const pos = clamp(t * track.fps, 0, track.frameCount - 1);
@@ -112,6 +128,8 @@ export function featuresAt(track: FeatureTrack, beats: number[], t: number): Fra
     energy: windowMean(track.level, track.fps, pos, ENERGY_WINDOW),
     flow: mix(track.flow),
     echo: spectrumAtPos(track, pos - ECHO_DELAY * track.fps),
+    chroma: chromaAt(track, pos),
+    chord: chordAt(track, t),
     ...pulseAt(beats, t),
   };
 }
@@ -139,6 +157,8 @@ function blend(a: FrameFeatures, b: FrameFeatures, w: number): FrameFeatures {
     beatPhase: w < 0.5 ? a.beatPhase : b.beatPhase,
     beatIndex: w < 0.5 ? a.beatIndex : b.beatIndex,
     sinceBeat: w < 0.5 ? a.sinceBeat : b.sinceBeat,
+    chroma: w < 0.5 ? a.chroma : b.chroma,
+    chord: w < 0.5 ? a.chord : b.chord,
   };
 }
 
@@ -165,6 +185,7 @@ export function buildFrame(scene: Scene, index: number): Frame {
     title: scene.title, artist: scene.artist, cover: scene.cover,
     params: scene.params,
     samples: samplesAt(scene, t),
+    track, beats, range,
   };
 }
 

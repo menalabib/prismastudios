@@ -15,6 +15,25 @@ export interface FeatureTrack {
   beats: number[];             // seconds
   bpm: number;
   peaks: Float32Array;         // waveform overview for the UI
+  chroma: Float32Array;        // frameCount * 12: how strongly each note (C = 0) sounds, 0..1, smoothed
+  chords: Chord[];             // in time order, the first at 0
+}
+
+/** A stretch of the song held on one chord. */
+export interface Chord {
+  time: number;   // seconds it starts
+  root: number;   // 0..11, C = 0
+  minor: boolean;
+  level: number;  // mean loudness over its length, 0..1
+}
+
+/** The chord at a frame: which one, and how long ago it began. */
+export interface ChordAt {
+  index: number;  // into FeatureTrack.chords
+  root: number;
+  minor: boolean;
+  since: number;  // seconds
+  level: number;
 }
 
 export const BAND_COUNT = 6;
@@ -80,6 +99,8 @@ export interface FrameFeatures {
   energy: number;        // 0..1, loudness over the last few seconds: verses low, choruses high
   flow: number;          // music time (see FeatureTrack.flow)
   echo: Float32Array;    // bins, the spectrum a moment earlier, for trails
+  chroma: Float32Array;  // 12, note strengths, C = 0
+  chord: ChordAt;
 }
 
 export type StyleParams = Record<string, number | boolean | string>;
@@ -108,6 +129,9 @@ export interface Frame {
   cover: CanvasImageSource | null;
   params: StyleParams;
   samples: FrameSamples | null;
+  track: FeatureTrack; // the whole song's analysis, for styles that build on everything before this frame
+  beats: number[];     // the beats in use
+  range: Range;        // the stretch of the song being shown
 }
 
 export interface ParamSpec {

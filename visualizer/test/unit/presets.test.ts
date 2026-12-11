@@ -22,6 +22,7 @@ function fakeTrack(seconds: number, fps = 30, bins = 64): FeatureTrack {
     fps, frameCount, duration: seconds, sampleRate: 48000,
     rms: wave(0), bandEnergy: bands, level: wave(1), flow: wave(2), bands, bins, spectrum,
     onsets: [], beats: grid(120, seconds), bpm: 120, peaks: new Float32Array(100),
+    chroma: new Float32Array(frameCount * 12), chords: [{ time: 0, root: 0, minor: false, level: 0.5 }],
   };
 }
 

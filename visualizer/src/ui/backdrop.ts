@@ -22,6 +22,9 @@ export class Backdrop {
   private glow = { x: 0.5, y: 0.5 };
   private started = performance.now();
   private reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private last = 0;
+  /** Set while exporting, so the page leaves the machine to the encoder. */
+  paused = false;
 
   constructor(private canvas: HTMLCanvasElement, private listen: Listen) {
     this.ctx = canvas.getContext("2d", { alpha: false })!;
@@ -41,15 +44,17 @@ export class Backdrop {
   }
 
   private resize(): void {
-    const dpr = Math.min(devicePixelRatio || 1, 1.5);
-    this.canvas.width = Math.round(innerWidth * dpr);
-    this.canvas.height = Math.round(innerHeight * dpr);
+    // Half the page's CSS resolution: everything here is soft light, and it's a large surface to fill.
+    this.canvas.width = Math.round(innerWidth * 0.5);
+    this.canvas.height = Math.round(innerHeight * 0.5);
     this.bars = new Float32Array(Math.ceil(innerWidth / 14));
   }
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
-    if (document.hidden) return;
+    // Thirty updates a second are plenty for a background.
+    if (document.hidden || this.paused || now - this.last < 32) return;
+    this.last = now;
     const t = (now - this.started) / 1000;
     const { width: W, height: H } = this.canvas;
     const ctx = this.ctx;
@@ -144,12 +149,11 @@ export class Backdrop {
     const big = Math.max(W, H) * 1.6;
     const layers: [number, number, number, number][] = [
       [1, 90, 0, 1],
-      [1.35, -120, 2.1, 0.6],
+      [1.35, -120, 2.1, 0.35],
     ];
     layers.forEach(([k, period, phase, alpha], i) => {
       ctx.save();
       ctx.globalAlpha *= alpha;
-      if (i > 0) ctx.globalCompositeOperation = "soft-light";
       ctx.translate(W / 2 + W * 0.05 * Math.sin(s * 0.05 + phase), H / 2 + H * 0.04 * Math.cos(s * 0.04 + phase));
       ctx.rotate((s * TAU) / period);
       if (i > 0) ctx.scale(-1, 1);

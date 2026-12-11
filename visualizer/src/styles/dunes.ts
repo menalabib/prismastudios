@@ -1,7 +1,7 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
 import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, type Clock } from "./common";
-import { PRISMA_PALETTE, makeCanvas, mixRGB, paletteOf, rgba, type Palette } from "./palette";
+import { PRISMA_PALETTE, makeCanvas, mixRGB, paletteOf, rgba, type Palette, sizedOf } from "./palette";
 
 /* ---------- noise ---------- */
 
@@ -213,7 +213,7 @@ function drawWind(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clo
 
 function drawCard(ctx: CanvasRenderingContext2D, frame: Frame, card: Rect, pal: Palette, clock: Clock, env: { intro: number; outro: number }): void {
   const motion = Number(frame.params.motion ?? 0.5);
-  const cover = frame.cover!;
+  const cover = sizedOf(frame.cover!, card.w * 1.5);
   const iw = (cover as { width: number }).width, ih = (cover as { height: number }).height;
   const y = card.y + (1 - env.intro) * card.h * 0.05;
   ctx.save();
@@ -228,7 +228,7 @@ function drawCard(ctx: CanvasRenderingContext2D, frame: Frame, card: Rect, pal: 
   ctx.rect(card.x, y, card.w, card.h);
   ctx.clip();
   // Heat haze: thin bands of the art drifting side to side, strongest near the bottom.
-  const strips = 48;
+  const strips = 32;
   for (let i = 0; i < strips; i++) {
     const v0 = i / strips, v1 = (i + 1) / strips;
     const amp = card.w * 0.006 * motion * (0.3 + v0);

@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, type Clock } from "./common";
+import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, type Clock, drawScale } from "./common";
 import { chosenPalette, makeCanvas, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 type Canvas = ReturnType<typeof makeCanvas>;
@@ -45,7 +45,7 @@ const fields = new Map<string, { canvas: Canvas; image: ImageData; acc: Float32A
 function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, env: number): void {
   const { width: W, height: H, features: f } = frame;
   const amount = Number(frame.params.glow ?? 0.75);
-  const gw = W > H ? 300 : 230, gh = Math.round((gw * H) / W);
+  const gw = Math.round((W > H ? 300 : 230) * Math.max(0.5, drawScale(ctx))), gh = Math.round((gw * H) / W);
   const key = `${gw}x${gh}`;
   let field = fields.get(key);
   if (!field) {

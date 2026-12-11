@@ -49,8 +49,19 @@ export class Waveform {
     canvas.addEventListener("pointercancel", () => { this.drag = null; });
   }
 
+  private drawn = "";
+
+  /** Redraws only when something visible changed: the playhead by a pixel, the section, bars or lyric blocks. */
   update(model: WaveModel): void {
     this.model = model;
+    const px = Math.round((model.playhead / (model.duration || 1)) * this.width);
+    const key = [
+      px, this.width, this.canvas.clientHeight, model.peaks.length, model.duration,
+      model.range ? `${model.range.start.toFixed(3)}-${model.range.end.toFixed(3)}` : "-",
+      model.bars.length, model.selected, model.lines.map((l) => l.time.toFixed(2)).join(","),
+    ].join("|");
+    if (key === this.drawn) return;
+    this.drawn = key;
     this.draw();
   }
 

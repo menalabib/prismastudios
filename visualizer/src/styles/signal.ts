@@ -88,15 +88,16 @@ function drawScreen(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, L
 /* ---------- the beam ---------- */
 
 function beamStroke(ctx: CanvasRenderingContext2D, beam: RGB, width: number, alpha: number): void {
-  ctx.strokeStyle = rgba(beam, 0.25 * alpha);
-  ctx.lineWidth = width * 4;
+  // Glow built from wide faint strokes under the bright core: the look of a blur at a fraction of its cost.
+  ctx.strokeStyle = rgba(beam, 0.08 * alpha);
+  ctx.lineWidth = width * 9;
+  ctx.stroke();
+  ctx.strokeStyle = rgba(beam, 0.22 * alpha);
+  ctx.lineWidth = width * 3.5;
   ctx.stroke();
   ctx.strokeStyle = rgba(mixRGB(beam, [255, 255, 255], 0.35), alpha);
   ctx.lineWidth = width;
-  ctx.shadowColor = rgba(beam, 0.9 * alpha);
-  ctx.shadowBlur = width * 6;
   ctx.stroke();
-  ctx.shadowBlur = 0;
 }
 
 /** A two-pole low-pass of the mid signal, so a band of the song can be drawn as a clean line. */
@@ -210,8 +211,6 @@ function drawFigure(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, beam
     const a = frame.features.flow * 0.15 + (j / chunk) * TAU;
     const rr = R + body[newest + j] * (R * (0.16 + 0.22 * frame.features.level) / bodyPeak);
     ctx.globalAlpha = env * s;
-    ctx.shadowColor = rgba(beam, 1);
-    ctx.shadowBlur = 12 * L.scale;
     ctx.beginPath();
     ctx.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, (1.5 + 3 * s) * L.scale, 0, TAU);
     ctx.fill();

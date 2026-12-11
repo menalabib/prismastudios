@@ -172,3 +172,27 @@ export function paletteParams(defaultIndex: number): import("../types").ParamSpe
     { key: "colourB", label: "Colour 2", kind: "colour", default: "#0cc3e6", showIf: { key: "palette", equals: CUSTOM_PALETTE } },
   ];
 }
+
+const sized = new WeakMap<object, Map<number, AnyCanvas>>();
+
+/**
+ * The image at about the size it will be drawn (rounded up to 128 px steps), cached per image:
+ * drawing a 2400 px cover into a 600 px card every frame is wasted work.
+ */
+export function sizedOf(img: CanvasImageSource, px: number): CanvasImageSource {
+  const step = Math.max(128, Math.ceil(px / 128) * 128);
+  const { width: w, height: h } = img as { width: number; height: number };
+  if (step >= Math.max(w, h)) return img;
+  let byImage = sized.get(img as object);
+  if (!byImage) { byImage = new Map(); sized.set(img as object, byImage); }
+  let c = byImage.get(step);
+  if (!c) {
+    const k = step / Math.max(w, h);
+    c = makeCanvas(Math.round(w * k), Math.round(h * k));
+    const g = c.getContext("2d") as CanvasRenderingContext2D;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, 0, 0, c.width, c.height);
+    byImage.set(step, c);
+  }
+  return c as CanvasImageSource;
+}

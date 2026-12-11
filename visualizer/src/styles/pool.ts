@@ -1,7 +1,7 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
-import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette } from "./palette";
+import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock, drawScale } from "./common";
+import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette, sizedOf } from "./palette";
 
 type Canvas = ReturnType<typeof makeCanvas>;
 
@@ -133,7 +133,7 @@ function drawCaustics(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette,
   const amount = Number(frame.params.caustics ?? 0.7);
   if (amount <= 0) return;
   const { width: W, height: H, features: f } = frame;
-  const gw = 200, gh = Math.round((gw * H) / W);
+  const gw = Math.round(170 * Math.max(0.5, drawScale(ctx))), gh = Math.round((gw * H) / W);
   // The light web tightens and loosens with the low end.
   const zoom = (W > H ? 3.4 : 2.2) * (1 - 0.1 * drive(frame).bass);
   const speed = 0.5;
@@ -193,7 +193,7 @@ function drawRipple(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
 function drawCard(ctx: CanvasRenderingContext2D, frame: Frame, card: Rect, pal: Palette, clock: Clock, env: { intro: number; outro: number }): void {
   const f = frame.features;
   const motion = Number(frame.params.motion ?? 0.6);
-  const cover = frame.cover!;
+  const cover = sizedOf(frame.cover!, card.w * 1.5);
   const radius = card.w * 0.03;
   const x = card.x + card.w * 0.01 * motion * wave(clock, 15), y = card.y + card.h * 0.012 * motion * wave(clock, 19, 1.2) + (1 - env.intro) * card.h * 0.06;
   ctx.save();
@@ -209,7 +209,7 @@ function drawCard(ctx: CanvasRenderingContext2D, frame: Frame, card: Rect, pal: 
   ctx.clip();
   // Seen through moving water: thin bands of the art shifted by a slow wave, stronger with the low end.
   const iw = (cover as { width: number }).width, ih = (cover as { height: number }).height;
-  const strips = 56;
+  const strips = 32;
   const amp = card.w * (0.004 + 0.01 * f.mood[0] + 0.004 * f.energy) * motion;
   ctx.drawImage(blurredOf(cover) as CanvasImageSource, x, y, card.w, card.h);
   for (let i = 0; i < strips; i++) {

@@ -136,3 +136,9 @@ export function musicClock(frame: Frame): Clock {
   if (frame.preset.loop) return clockFor(frame);
   return { t: frame.features.flow, speed: (w) => w };
 }
+
+/** How large the frame is actually being drawn (1 for export, less in a small preview), for sizing internal work. */
+export function drawScale(ctx: CanvasRenderingContext2D): number {
+  const m = ctx.getTransform();
+  return Math.max(0.25, Math.min(1, Math.hypot(m.a, m.b)));
+}

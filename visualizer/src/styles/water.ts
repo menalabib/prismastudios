@@ -1,7 +1,7 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { ARABIC, TAU, clamp, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
-import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette } from "./palette";
+import { ARABIC, TAU, clamp, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock, drawScale } from "./common";
+import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette, sizedOf } from "./palette";
 
 const SERIF = `"Hoefler Text", Baskerville, Georgia, serif`;
 
@@ -99,7 +99,7 @@ function drawCard(ctx: CanvasRenderingContext2D, frame: Frame, card: Rect, pal: 
   ctx.fill();
   ctx.shadowColor = "transparent";
   ctx.clip();
-  ctx.drawImage(frame.cover!, x, y, card.w, card.h);
+  ctx.drawImage(sizedOf(frame.cover!, card.w * 1.5), x, y, card.w, card.h);
   ctx.strokeStyle = "rgba(255,255,255,0.14)";
   ctx.lineWidth = 1.5;
   ctx.stroke();
@@ -200,7 +200,7 @@ function sceneCanvas(W: number, H: number): Canvas {
 
 /** A soft, low-resolution copy of the scene: water never mirrors sharply. */
 function softCopy(scene: Canvas, W: number, H: number): Canvas {
-  const sw = Math.round(W * 0.3), sh = Math.round(H * 0.3);
+  const sw = Math.round(Math.min(W * 0.3, scene.width)), sh = Math.round(Math.min(H * 0.3, scene.height));
   const key = `soft${sw}x${sh}`;
   let c = scenes.get(key);
   if (!c) { c = makeCanvas(sw, sh); scenes.set(key, c); }
@@ -329,14 +329,16 @@ export const water: Style = {
     const env = envelope(frame);
     const clock = musicClock(frame);
     // Everything above the water is drawn once off screen, then shown and mirrored.
-    const scene = sceneCanvas(frame.width, frame.height);
+    // Drawn at the same resolution as the frame itself, so a small preview stays cheap.
+    const k = drawScale(ctx);
+    const scene = sceneCanvas(Math.round(frame.width * k), Math.round(frame.height * k));
     const sc = scene.getContext("2d") as CanvasRenderingContext2D;
-    sc.setTransform(1, 0, 0, 1, 0, 0);
+    sc.setTransform(k, 0, 0, k, 0, 0);
     drawSky(sc, frame, L, pal, clock, env.intro);
     if (L.card) drawCard(sc, frame, L.card, pal, clock, env);
     drawLyrics(sc, frame, L, pal, env.text);
     ctx.save();
-    ctx.drawImage(scene as CanvasImageSource, 0, 0, frame.width, L.horizon, 0, 0, frame.width, L.horizon);
+    ctx.drawImage(scene as CanvasImageSource, 0, 0, scene.width, L.horizon * k, 0, 0, frame.width, L.horizon);
     drawWater(ctx, frame, L, pal, scene, clock, env.intro);
     drawRings(ctx, frame, L, pal, env.intro);
     if (showText) drawTitle(ctx, frame, L, pal, env.text);

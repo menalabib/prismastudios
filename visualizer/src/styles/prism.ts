@@ -1,7 +1,7 @@
 import { ARABIC_FONT, ease } from "../brand";
 import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
-import { PRISMA_PALETTE, blurredOf, mixRGB, paletteOf, rgba, type Palette } from "./palette";
+import { PRISMA_PALETTE, blurredOf, mixRGB, paletteOf, rgba, type Palette, sizedOf } from "./palette";
 
 /* ---------- layout ---------- */
 
@@ -229,7 +229,7 @@ function drawCard(ctx: CanvasRenderingContext2D, frame: Frame, card: Rect, pal: 
   ctx.fill();
   ctx.shadowColor = "transparent";
   ctx.clip();
-  ctx.drawImage(frame.cover!, -w / 2, -h / 2, w, h);
+  ctx.drawImage(sizedOf(frame.cover!, w * 1.5), -w / 2, -h / 2, w, h);
 
   // A band of light glides across the art at the top of every four bars.
   const sweep = sweepProgress(frame);
@@ -358,10 +358,15 @@ function drawRibbon(ctx: CanvasRenderingContext2D, frame: Frame, L: Layout, pal:
   ctx.stroke();
   ctx.beginPath();
   tracePath(ctx, now);
+  // Its glow: wide faint strokes under the bright edge, cheaper than a blur.
+  ctx.globalAlpha = 0.12 * env;
+  ctx.lineWidth = 18 * L.scale;
+  ctx.stroke();
+  ctx.globalAlpha = 0.25 * env;
+  ctx.lineWidth = 8 * L.scale;
+  ctx.stroke();
   ctx.globalAlpha = 0.95 * env;
   ctx.lineWidth = 3.2 * L.scale;
-  ctx.shadowColor = rgba(pal.light, 0.8);
-  ctx.shadowBlur = 22 * L.scale;
   ctx.stroke();
   ctx.restore();
 }

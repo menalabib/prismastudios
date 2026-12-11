@@ -1,7 +1,7 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Rect, Style } from "../types";
 import { ARABIC, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
-import { PRISMA_PALETTE, blurredOf, mixRGB, paletteOf, rgba, type Palette, type RGB } from "./palette";
+import { PRISMA_PALETTE, blurredOf, mixRGB, paletteOf, rgba, type Palette, type RGB, sizedOf } from "./palette";
 
 const SERIF = `"Hoefler Text", Baskerville, Georgia, serif`;
 
@@ -285,7 +285,7 @@ function drawCard(ctx: CanvasRenderingContext2D, frame: Frame, card: Rect, clock
   ctx.fill();
   ctx.shadowColor = "transparent";
   ctx.clip();
-  ctx.drawImage(frame.cover!, card.x, y, card.w, card.h);
+  ctx.drawImage(sizedOf(frame.cover!, card.w * 1.5), card.x, y, card.w, card.h);
   ctx.restore();
 }
 

@@ -1,6 +1,6 @@
 import { ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, clamp, clockFor, displayFont, drawFinish, drive, envelope, isBacking, musicTime, type Drive } from "./common";
+import { ARABIC, clamp, clockFor, displayFont, drawFinish, drive, envelope, isBacking, musicTime, type Drive, drawScale } from "./common";
 import { chosenPalette, makeCanvas, mixRGB, paletteParams, rgba, type Palette } from "./palette";
 
 const DIDOT = `Didot, "Bodoni 72", "Hoefler Text", Georgia, serif`;
@@ -102,7 +102,8 @@ function inkField(gw: number, gh: number, time: number, warp: number, ripple: { 
 function drawInk(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, env: number): void {
   const { width: W, height: H, features: f } = frame;
   const motion = Number(frame.params.motion ?? 0.6);
-  const gw = W > H ? 200 : 140, gh = Math.round((gw * H) / W);
+  // Grid detail follows the drawing size: full for export, lighter in a small preview.
+  const gw = Math.round((W > H ? 200 : 140) * Math.max(0.5, drawScale(ctx))), gh = Math.round((gw * H) / W);
   const d = drive(frame);
   const scaled: Drive = { bass: d.bass * motion * 1.4, mids: d.mids * motion * 1.4, highs: d.highs * motion * 1.4, hit: d.hit * motion };
   const warp = 2.2 + (1.6 * d.bass + 1.2 * f.energy) * motion * 1.6;

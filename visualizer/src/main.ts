@@ -1,4 +1,3 @@
-import "./app.css";
 import logoUrl from "../../assets/img/brand/logo.webp?url";
 import faviconUrl from "../../assets/img/brand/favicon-32.png?url";
 import { analyzeInBackground } from "./analysis/run";
@@ -68,6 +67,7 @@ const preview = $<HTMLCanvasElement>("#preview");
 const pctx = preview.getContext("2d", { alpha: false })!;
 let exportAbort: AbortController | null = null;
 let lastHighlight = -2;
+const timeLabel = document.querySelector<HTMLElement>("#time")!;
 
 /* ---------- derived values ---------- */
 
@@ -90,9 +90,19 @@ function rangeFor(id: PresetId): Range {
   return state.ranges[id];
 }
 
+/** Bumped by every change, so drawing can skip work when nothing has changed. */
+let version = 0;
+function touch(): void {
+  version++;
+}
+
+let lyricsCache: { version: number; tap: TapSync; value: Lyrics | null } | null = null;
 function lyrics(): Lyrics | null {
+  if (lyricsCache && lyricsCache.version === version && lyricsCache.tap === state.tap) return lyricsCache.value;
   const l = state.tap.toLyrics();
-  return l.lines.length ? l : null;
+  const value = l.lines.length ? l : null;
+  lyricsCache = { version, tap: state.tap, value };
+  return value;
 }
 
 let samplesCache: { buffer: AudioBuffer; value: Scene["audio"] } | null = null;
@@ -351,6 +361,7 @@ let saveTimer = 0;
 
 /** Keeps the creation in the browser a moment after each change, so a refresh loses nothing. */
 function save(): void {
+  touch();
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(saveNow, 300);
 }
@@ -408,7 +419,8 @@ function layoutScreen(): void {
   const cw = Math.max(1, Math.floor(p.width * scale)), ch = Math.max(1, Math.floor(p.height * scale));
   screen.style.width = `${cw}px`;
   screen.style.height = `${ch}px`;
-  const q = Math.min(1, (ch * (devicePixelRatio || 1)) / p.height);
+  // The preview is drawn at the size it shows (at most 1.5× for sharp screens), scaled down further when a style is slow.
+  const q = Math.min(1, (ch * Math.min(devicePixelRatio || 1, 1.5) * previewScale) / p.height);
   const pw = Math.round(p.width * q), ph = Math.round(p.height * q);
   if (preview.width !== pw || preview.height !== ph) {
     preview.width = pw;
@@ -422,8 +434,14 @@ function layoutScreen(): void {
   });
 }
 
+let lastPreview = "";
+let previewHoldUntil = 0;
+let previewScale = 1;
+let slowFrames = 0, fastFrames = 0;
+
 function renderPreview(): void {
   if (!state.track || (step !== "lyrics" && step !== "studio")) return;
+  if (performance.now() < previewHoldUntil) return;
   const p = preset();
   const range = rangeFor(state.preset);
   const t = player.time;
@@ -433,9 +451,23 @@ function renderPreview(): void {
     ? sceneFor(state.preset)
     : sceneFor(state.preset, { preset: { ...p, intro: false, loop: false }, range: { start: 0, end: state.track.duration } });
   const index = Math.max(0, Math.round((t - scene.range.start) * p.fps));
+  // Only draw when the picture would change: a new video frame, an edit, or a new size.
+  const key = `${index}|${inside}|${version}|${state.style}|${state.preset}|${preview.width}x${preview.height}`;
+  if (key === lastPreview) return;
+  lastPreview = key;
   const q = preview.width / p.width;
   pctx.setTransform(q, 0, 0, q, 0, 0);
+  const started = performance.now();
   getStyle(state.style).draw(pctx, buildFrame(scene, index));
+  adaptPreview(performance.now() - started);
+}
+
+/** Lowers the preview's resolution when a style is slow to draw, and raises it again when there's room. Exports are unaffected. */
+function adaptPreview(ms: number): void {
+  if (!player.playing) return;
+  if (ms > 22) { slowFrames++; fastFrames = 0; } else if (ms < 9) { fastFrames++; slowFrames = 0; } else { slowFrames = fastFrames = 0; }
+  if (slowFrames >= 4 && previewScale > 0.45) { previewScale = Math.max(0.45, previewScale * 0.8); slowFrames = 0; layoutScreen(); }
+  if (fastFrames >= 60 && previewScale < 1) { previewScale = Math.min(1, previewScale * 1.15); fastFrames = 0; layoutScreen(); }
 }
 
 function tick(): void {
@@ -457,7 +489,8 @@ function tick(): void {
 function updateTransport(): void {
   if (!state.track) return;
   const t = player.time;
-  $("#time").textContent = fmt(t);
+  const label = fmt(t);
+  if (timeLabel.textContent !== label) timeLabel.textContent = label;
   wave.update({
     duration: state.track.duration,
     peaks: state.track.peaks,
@@ -511,6 +544,7 @@ const wave = new Waveform($<HTMLCanvasElement>("#wave"), {
   seek(t) { player.seek(t); },
   range(r, done, edge) {
     if (state.preset === "youtube") return;
+    touch();
     if (state.preset === "canvas" && done) {
       state.ranges.canvas = (edge === "end" ? snapCanvasEnd(state.ranges.canvas.start, r.end) : snapCanvasRange(r.start, bars())) ?? state.ranges.canvas;
     } else {
@@ -520,6 +554,7 @@ const wave = new Waveform($<HTMLCanvasElement>("#wave"), {
     updateRangeLabel();
   },
   moveLine(i, t, done) {
+    touch();
     state.tap.setTime(timedRows()[i], t);
     if (done) { save(); renderLines(); }
   },
@@ -551,6 +586,7 @@ function onLyricsEdited(): void {
 }
 
 function renderLines(): void {
+  touch();
   const list = $("#lines");
   const rows = state.tap.rows, times = state.tap.timings;
   list.replaceChildren(...rows.map((text, i) => {
@@ -714,7 +750,7 @@ function renderStyles(): void {
       label.append(spec.label, out);
       const input = document.createElement("input");
       Object.assign(input, { type: "range", min: String(spec.min), max: String(spec.max), step: String(spec.step), value: String(value) });
-      input.addEventListener("input", () => { state.params = { ...state.params, [spec.key]: Number(input.value) }; out.textContent = Number(input.value).toFixed(2); });
+      input.addEventListener("input", () => { state.params = { ...state.params, [spec.key]: Number(input.value) }; touch(); out.textContent = Number(input.value).toFixed(2); });
       input.addEventListener("change", save);
       wrap.append(label, input);
     } else if (spec.kind === "toggle") {
@@ -749,7 +785,7 @@ function renderStyles(): void {
       const input = document.createElement("input");
       input.type = "color";
       input.value = String(value);
-      input.addEventListener("input", () => { state.params = { ...state.params, [spec.key]: input.value }; });
+      input.addEventListener("input", () => { state.params = { ...state.params, [spec.key]: input.value }; touch(); });
       input.addEventListener("change", save);
       label.append(spec.label, input);
       wrap.append(label);
@@ -817,6 +853,7 @@ async function runExport(ids: PresetId[]): Promise<void> {
   const dialog = $<HTMLDialogElement>("#progress");
   const bar = $("#progress-bar"), text = $("#progress-text"), title = $("#progress-title");
   exportAbort = new AbortController();
+  backdrop.paused = true;
   dialog.showModal();
   try {
     await ensureFonts();
@@ -842,6 +879,7 @@ async function runExport(ids: PresetId[]): Promise<void> {
     if (!(e instanceof DOMException && e.name === "AbortError")) toast(`Export failed: ${e instanceof Error ? e.message : e}`, true);
   } finally {
     exportAbort = null;
+    backdrop.paused = false;
     dialog.close();
     bar.style.width = "0";
   }
@@ -1083,6 +1121,9 @@ function go(next: Step): void {
   if (next !== "song" && !state.track) return;
   const prev = step;
   step = next;
+  touch();
+  // Let the step's entrance play before the preview starts drawing.
+  if (prev !== next) previewHoldUntil = performance.now() + 700;
   reached.add(next);
   const forward = STEPS.indexOf(next) >= STEPS.indexOf(prev);
   document.querySelectorAll<HTMLElement>(".step").forEach((el) => {
@@ -1240,6 +1281,7 @@ $("#device-note-close").addEventListener("click", () => {
 
 new ResizeObserver(layoutScreen).observe($("#preview-wrap"));
 go("song");
+requestAnimationFrame(() => document.body.classList.add("ready"));
 keepStorage();
 // Keep the playhead too when the tab is hidden or closed.
 document.addEventListener("visibilitychange", () => { if (document.hidden) void saveNow(); });

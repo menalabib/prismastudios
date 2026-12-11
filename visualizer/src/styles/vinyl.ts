@@ -1,7 +1,7 @@
 import { ARABIC_FONT, DISPLAY_FONT, SPECTRUM, ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
 import { ARABIC, TAU, clamp, clockFor, drawFinish, envelope, isBacking, musicClock, prng, wave, type Clock } from "./common";
-import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette, type RGB } from "./palette";
+import { PRISMA_PALETTE, blurredOf, makeCanvas, mixRGB, paletteOf, rgba, type Palette, type RGB, sizedOf } from "./palette";
 
 const TYPE_FONT = `"American Typewriter", "Courier New", Courier, monospace`;
 const LABEL_RATIO = 0.34; // label radius over record radius, as on a 12-inch LP
@@ -193,7 +193,7 @@ function drawRecord(
   ctx.arc(0, 0, labelR, 0, TAU);
   ctx.clip();
   if (frame.cover && frame.params.showCover !== false) {
-    ctx.drawImage(frame.cover, -labelR, -labelR, labelR * 2, labelR * 2);
+    ctx.drawImage(sizedOf(frame.cover, labelR * 3), -labelR, -labelR, labelR * 2, labelR * 2);
   } else {
     const g = ctx.createConicGradient(0, 0, 0);
     SPECTRUM.forEach((c, i) => g.addColorStop(i / SPECTRUM.length, c));
@@ -287,7 +287,7 @@ function drawSleeve(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   ctx.shadowColor = "transparent";
   ctx.clip();
   if (frame.cover && frame.params.showCover !== false) {
-    ctx.drawImage(frame.cover, -half, -half, size, size);
+    ctx.drawImage(sizedOf(frame.cover, size * 1.5), -half, -half, size, size);
   } else {
     const g = ctx.createLinearGradient(-half, -half, half, half);
     g.addColorStop(0, rgba(mixRGB(pal.deep, [40, 30, 60], 0.5), 1));

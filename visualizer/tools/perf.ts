@@ -1,4 +1,4 @@
-// Times each style's draw at a given size, without encoding: npm run perf -- <song.wav> [--cover img] [--scale 0.5]
+// Times each style's draw at a given size, without encoding: npm run perf -- <song.wav> [--cover img] [--scale 0.5] [--style id]
 import { readFileSync } from "node:fs";
 import { createCanvas, DOMMatrix, GlobalFonts, loadImage } from "@napi-rs/canvas";
 import { join } from "node:path";
@@ -24,7 +24,7 @@ const scale = Number(opt("scale") ?? 1);
 const preset = getPreset("reels");
 const canvas = createCanvas(Math.round(preset.width * scale), Math.round(preset.height * scale));
 const ctx = canvas.getContext("2d") as unknown as CanvasRenderingContext2D;
-for (const style of STYLES) {
+for (const style of STYLES.filter((s) => !opt("style") || s.id === opt("style"))) {
   const scene: Scene = {
     track, beats: track.beats, lyrics: { lines: [{ time: 55, text: "That small toothy grin" }] }, preset, range: { start: 50, end: 80 },
     params: defaultParams(style), title: "Coming Home", artist: "Mena Labib", cover: cover as unknown as CanvasImageSource,

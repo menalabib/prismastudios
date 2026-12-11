@@ -5,6 +5,7 @@ export interface Session {
   audio?: Blob;
   audioName?: string;
   cover?: Blob | null;
+  coverCrop?: { x: number; y: number; w: number; h: number } | null;
   project?: Project;
   step?: string;
   playhead?: number;

@@ -15,6 +15,7 @@ import { buildFrame, type Scene } from "./render/frame";
 import { STYLES, defaultParams, getStyle } from "./styles";
 import type { FeatureTrack, Lyrics, Preset, PresetId, Range, StyleParams } from "./types";
 import { Backdrop, applyAccents } from "./ui/backdrop";
+import { applyCrop, centredSquare, chooseCrop, type Crop } from "./ui/crop";
 import { Player } from "./ui/player";
 import { coverDataUrl, download, parseProject, type Project } from "./ui/project";
 import { clearSession, keepStorage, loadSession, saveSession, type Session } from "./ui/session";
@@ -126,6 +127,9 @@ function fmt(t: number, tenths = true, hundredths = false): string {
 let pendingProject: Project | null = null;
 /** The art file as dropped, kept until a song arrives to store it with. */
 let coverFile: Blob | null = null;
+/** The art as uploaded, before cropping, and the square chosen from it. */
+let coverSource: ImageBitmap | null = null;
+let coverCrop: Crop | null = null;
 
 /** Loads a song: a new file, or the saved creation when resume is given. */
 async function loadSong(file: Blob, name: string, resume?: Session): Promise<void> {
@@ -170,13 +174,15 @@ async function loadSong(file: Blob, name: string, resume?: Session): Promise<voi
       renderStyles();
     }
     if (resume?.cover) {
-      state.cover = await createImageBitmap(resume.cover);
+      coverSource = await createImageBitmap(resume.cover);
+      coverCrop = resume.coverCrop ?? centredSquare(coverSource.width, coverSource.height);
+      state.cover = await applyCrop(coverSource, coverCrop);
       state.coverUrl ??= await coverDataUrl(state.cover);
       coverFile = resume.cover;
       showCover();
     }
     if (!resume) await saveSession({ audio: file, audioName: name, ...(firstSong ? { cover: null } : {}) });
-    if (!resume && firstSong && coverFile) await saveSession({ cover: coverFile });
+    if (!resume && firstSong && coverFile) await saveSession({ cover: coverFile, coverCrop });
     const summary = `${fmt(track.duration, false)}${track.bpm ? ` · ${Math.round(track.bpm)} BPM` : ""}`;
     $("#song-meta").innerHTML = `<b>${escapeHtml(name)}</b><br>${summary}`;
     $("#cover-eyebrow").textContent = `${state.title || name} · ${summary}`;
@@ -229,13 +235,15 @@ function escapeHtml(s: string): string {
 
 async function loadCover(file: Blob): Promise<void> {
   try {
-    state.cover = await createImageBitmap(file);
-    state.coverUrl = await coverDataUrl(state.cover);
+    const source = await createImageBitmap(file);
+    // A photo that isn't square opens the crop window; a square one goes straight in.
+    const square = Math.abs(source.width - source.height) <= 2;
+    const crop = square ? centredSquare(source.width, source.height) : await chooseCrop(source);
+    if (!crop) return;
+    coverSource = source;
+    coverCrop = crop;
     coverFile = file;
-    showCover();
-    setCoverLook();
-    if (state.track) void saveSession({ cover: file });
-    save();
+    await useCrop();
     if (step === "song") {
       toast("Got the art. Now drop the song.");
     }
@@ -244,12 +252,45 @@ async function loadCover(file: Blob): Promise<void> {
   }
 }
 
+/** Without art, an artwork style can't be used: move to one that doesn't need it. */
+function fitStyleToArt(): void {
+  if (state.cover || !getStyle(state.style).usesArt) return;
+  const alt = STYLES.find((st) => !st.usesArt);
+  if (!alt) return;
+  state.style = alt.id;
+  state.params = defaultParams(alt);
+  renderStyles();
+  toast(`Switched to ${alt.name}, which doesn't need album art.`);
+}
+
+/** Applies the current crop to the art and keeps it. */
+async function useCrop(): Promise<void> {
+  if (!coverSource || !coverCrop) return;
+  state.cover = await applyCrop(coverSource, coverCrop);
+  state.coverUrl = await coverDataUrl(state.cover);
+  showCover();
+  setCoverLook();
+  renderStyles();
+  if (state.track) void saveSession({ cover: coverFile, coverCrop });
+  save();
+}
+
+async function adjustCrop(): Promise<void> {
+  if (!coverSource) return;
+  const crop = await chooseCrop(coverSource, coverCrop ?? undefined);
+  if (!crop) return;
+  coverCrop = crop;
+  await useCrop();
+}
+
 function showCover(): void {
   const img = $<HTMLImageElement>("#cover-thumb");
   img.hidden = !state.coverUrl;
   if (state.coverUrl) img.src = state.coverUrl;
   $("#cover-drop").classList.toggle("filled", !!state.coverUrl);
   $("#cover-remove").hidden = !state.coverUrl;
+  $("#cover-adjust").hidden = !coverSource;
+  $("#adjust-art").hidden = !coverSource;
   // The art step reads differently once there is art, however it arrived.
   const has = !!state.coverUrl;
   $("#cover-heading").textContent = has ? "Beautiful." : "Now, the album art";
@@ -625,7 +666,16 @@ function renderPresets(): void {
 
 function renderStyles(): void {
   const sel = $<HTMLSelectElement>("#style");
-  sel.replaceChildren(...STYLES.map((s) => new Option(s.name, s.id, false, s.id === state.style)));
+  sel.replaceChildren(...STYLE_GROUPS.map((group) => {
+    const og = document.createElement("optgroup");
+    og.label = group.art ? (state.cover ? group.title : `${group.title} — needs album art`) : group.title;
+    for (const st of STYLES.filter((x) => x.usesArt === group.art)) {
+      const o = new Option(st.name, st.id, false, st.id === state.style);
+      o.disabled = group.art && !state.cover;
+      og.append(o);
+    }
+    return og;
+  }));
   const style = getStyle(state.style);
   const box = $("#params");
   box.replaceChildren(...style.params.map((spec) => {
@@ -810,7 +860,12 @@ document.addEventListener("drop", (e) => {
   else if (f) toast(`${f.name} isn't a song or an image.`, true);
 });
 
-$("#cover-remove").addEventListener("click", () => { state.cover = null; state.coverUrl = null; showCover(); setCoverLook(); void saveSession({ cover: null }); save(); });
+$("#cover-remove").addEventListener("click", () => {
+  state.cover = null; state.coverUrl = null; coverSource = null; coverCrop = null; coverFile = null;
+  showCover(); setCoverLook(); fitStyleToArt(); renderStyles(); void saveSession({ cover: null, coverCrop: null }); save();
+});
+$("#cover-adjust").addEventListener("click", (e) => { e.preventDefault(); void adjustCrop(); });
+$("#adjust-art").addEventListener("click", () => void adjustCrop());
 $("#change-art").addEventListener("click", () => $<HTMLInputElement>("#cover-file").click());
 $("#change-song").addEventListener("click", () => $<HTMLInputElement>("#song-file").click());
 $("#new-creation").addEventListener("click", () => void startNew());
@@ -1034,6 +1089,8 @@ async function startNew(): Promise<void> {
   });
   $<HTMLTextAreaElement>("#lyrics-text").value = "";
   coverFile = null;
+  coverSource = null;
+  coverCrop = null;
   $("#dock").hidden = true;
   ($("#play") as HTMLButtonElement).disabled = true;
   showCover();
@@ -1050,31 +1107,64 @@ const cardCanvases: { canvas: HTMLCanvasElement; id: string }[] = [];
 const cardStart = performance.now();
 let cardTurn = 0;
 
+const STYLE_GROUPS: { art: boolean; title: string; note: string }[] = [
+  { art: true, title: "Shaped by your artwork", note: "These take their colours, light and imagery from your album art." },
+  { art: false, title: "Built from the music alone", note: "No artwork needed: these come from the song itself." },
+];
+
 function buildStyleCards(): void {
   const box = $("#style-cards");
   cardCanvases.length = 0;
-  box.replaceChildren(...STYLES.map((style, i) => {
-    const card = document.createElement("button");
-    card.className = `style-card${style.id === state.style ? " chosen" : ""}`;
-    card.style.setProperty("--i", String(i));
-    const canvas = document.createElement("canvas");
-    canvas.width = 360;
-    canvas.height = 640;
-    cardCanvases.push({ canvas, id: style.id });
-    const text = document.createElement("span");
-    text.className = "style-card-text";
-    text.innerHTML = `<strong>${escapeHtml(style.name)}</strong><small>${escapeHtml(style.description)}</small><em>Use this style →</em>`;
-    card.append(canvas, text);
-    card.addEventListener("click", () => {
-      if (state.style !== style.id) {
-        state.style = style.id;
-        state.params = defaultParams(style);
-        renderStyles();
-        save();
-      }
-      go("lyrics");
-    });
-    return card;
+  let i = 0;
+  box.replaceChildren(...STYLE_GROUPS.map((group) => {
+    const section = document.createElement("section");
+    section.className = "style-group";
+    const styles = STYLES.filter((st) => st.usesArt === group.art);
+    const locked = group.art && !state.cover;
+    section.classList.toggle("locked", locked);
+    const head = document.createElement("header");
+    head.innerHTML = `<h2>${group.title}</h2><p>${locked ? "These need album art." : group.note}</p>`;
+    if (locked) {
+      const add = document.createElement("button");
+      add.className = "pill tiny";
+      add.textContent = "Add album art";
+      add.addEventListener("click", () => go("cover"));
+      head.append(add);
+    }
+    const grid = document.createElement("div");
+    grid.className = "style-cards-row";
+    if (!styles.length) {
+      const soon = document.createElement("p");
+      soon.className = "style-soon";
+      soon.textContent = "New styles that don't need artwork are on the way.";
+      grid.append(soon);
+    }
+    for (const style of styles) {
+      const card = document.createElement("button");
+      card.className = `style-card${style.id === state.style ? " chosen" : ""}`;
+      card.style.setProperty("--i", String(i++));
+      card.disabled = locked;
+      const canvas = document.createElement("canvas");
+      canvas.width = 360;
+      canvas.height = 640;
+      cardCanvases.push({ canvas, id: style.id });
+      const text = document.createElement("span");
+      text.className = "style-card-text";
+      text.innerHTML = `<strong>${escapeHtml(style.name)}</strong><small>${escapeHtml(style.description)}</small><em>${locked ? "Needs album art" : "Use this style →"}</em>`;
+      card.append(canvas, text);
+      card.addEventListener("click", () => {
+        if (state.style !== style.id) {
+          state.style = style.id;
+          state.params = defaultParams(style);
+          renderStyles();
+          save();
+        }
+        go("lyrics");
+      });
+      grid.append(card);
+    }
+    section.append(head, grid);
+    return section;
   }));
 }
 

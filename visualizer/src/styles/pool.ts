@@ -389,6 +389,7 @@ export const pool: Style = {
   id: "pool",
   name: "Pool Light",
   description: "Your art under water: shifting caustic light, rising bubbles and lyrics that float up into place.",
+  usesArt: true,
   params: [
     { key: "glow", label: "Light", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "caustics", label: "Caustics", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },

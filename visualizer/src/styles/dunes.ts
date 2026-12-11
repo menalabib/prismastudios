@@ -401,6 +401,7 @@ export const dunes: Style = {
   id: "dunes",
   name: "Dunes",
   description: "A desert at dusk in your art's colours: drifting dunes shaped by the music, wind-blown sand, and lyrics that gather from the sand and scatter on the wind.",
+  usesArt: true,
   params: [
     { key: "glow", label: "Sun", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "wind", label: "Wind & sand", kind: "range", min: 0, max: 1, step: 0.05, default: 0.6 },

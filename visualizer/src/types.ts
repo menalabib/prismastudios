@@ -115,6 +115,7 @@ export interface Style {
   id: string;
   name: string;
   description: string;
+  usesArt: boolean; // shaped by the album art, so it needs some
   params: ParamSpec[];
   draw(ctx: CanvasRenderingContext2D, frame: Frame): void;
 }

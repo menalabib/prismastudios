@@ -447,6 +447,7 @@ export const vinyl: Style = {
   id: "vinyl",
   name: "Side A",
   description: "Your cover as a record sleeve, the record turning beside it under a warm lamp, and lyrics that type out like liner notes.",
+  usesArt: true,
   params: [
     { key: "glow", label: "Lamp & shine", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "halo", label: "Spectrum halo", kind: "range", min: 0, max: 1, step: 0.05, default: 0.6 },

@@ -420,6 +420,7 @@ export const bloom: Style = {
   id: "bloom",
   name: "Bloom",
   description: "A garden growing around your art over the song: vines and leaves in the cover's colours, flowers that open with the chorus, drifting petals, and lyrics that grow in and fall like petals.",
+  usesArt: true,
   params: [
     { key: "glow", label: "Light", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "flowers", label: "Flowers", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },

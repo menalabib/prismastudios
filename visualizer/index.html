@@ -82,9 +82,10 @@
           <label class="field"><span>Title</span><input class="title-input" type="text" placeholder="Song title" autocomplete="off"></label>
           <label class="field"><span>Artist</span><input class="artist-input" type="text" placeholder="Artist" autocomplete="off"></label>
         </div>
+        <button class="link" id="cover-adjust" hidden>Adjust crop</button>
         <div class="actions">
           <button class="pill solid" id="cover-next" hidden>Choose a style →</button>
-          <button class="link" id="cover-skip">Skip — no album art</button>
+          <button class="link" id="cover-skip">Skip: use a style that doesn’t need artwork</button>
         </div>
       </div>
     </section>
@@ -165,6 +166,7 @@
             <p class="song-meta" id="song-meta"></p>
             <div class="row">
               <button class="pill tiny" id="change-art">Change art</button>
+              <button class="pill tiny" id="adjust-art" hidden>Adjust crop</button>
               <button class="pill tiny" id="cover-remove" hidden>Remove art</button>
               <button class="pill tiny" id="change-song">Change song</button>
             </div>
@@ -218,6 +220,17 @@
   </footer>
 
   <div class="drop-veil" id="drop-veil" hidden><p id="drop-veil-text">Drop it</p></div>
+
+  <dialog class="crop" id="crop" aria-labelledby="crop-title">
+    <h3 id="crop-title">Frame your art</h3>
+    <p class="hint">Drag to move, and zoom to choose what goes in the square.</p>
+    <canvas id="crop-canvas"></canvas>
+    <label class="crop-zoom"><span>Zoom</span><input type="range" id="crop-zoom" min="0" max="1" step="0.001" value="0"></label>
+    <div class="actions">
+      <button class="link" id="crop-cancel">Cancel</button>
+      <button class="pill solid" id="crop-use">Use this crop</button>
+    </div>
+  </dialog>
 
   <dialog class="progress" id="progress">
     <h3 id="progress-title">Exporting</h3>

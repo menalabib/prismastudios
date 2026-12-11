@@ -310,6 +310,7 @@ export const water: Style = {
   id: "water",
   name: "Still Water",
   description: "Your art floating over a calm, dark surface, mirrored in the water; beats drop ripples, and the lyrics rest on the waterline with their reflection wavering below.",
+  usesArt: true,
   params: [
     { key: "glow", label: "Light", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "motion", label: "Swell", kind: "range", min: 0, max: 1, step: 0.05, default: 0.5 },

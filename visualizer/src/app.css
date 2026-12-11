@@ -172,7 +172,14 @@ input[type="range"] { width: 100%; accent-color: #fff; }
 .row { display: flex; align-items: center; gap: 0.55rem; margin: 0.7rem 0; flex-wrap: wrap; }
 
 /* style cards */
-.style-cards { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6rem; margin-top: 2.4rem; }
+.style-cards { display: grid; gap: 2.4rem; width: 100%; max-width: 1240px; margin-top: 2.2rem; }
+.style-group > header { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0.4rem 1rem; margin-bottom: 1.2rem; }
+.style-group h2 { margin: 0; font: 700 0.78rem var(--display); letter-spacing: 0.22em; text-transform: uppercase; }
+.style-group header p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.style-group.locked .style-card { opacity: 0.4; cursor: default; filter: grayscale(0.6); }
+.style-group.locked .style-card:hover { transform: none; box-shadow: none; border-color: var(--line); }
+.style-cards-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.6rem; }
+.style-soon { margin: 0; padding: 1.4rem 2rem; border: 1px dashed var(--line); border-radius: 20px; color: var(--muted); }
 .style-card {
   display: grid; grid-template-columns: 210px 260px; gap: 1.4rem; align-items: center; padding: 1rem; text-align: left; cursor: pointer;
   border: 1px solid var(--line); border-radius: 24px; background: var(--glass); backdrop-filter: blur(18px) saturate(1.2);
@@ -276,6 +283,16 @@ body:not([data-step="studio"]) .range-label, body:not([data-step="studio"]) .stu
 .drop-veil.on { opacity: 1; }
 .drop-veil::before { content: ""; position: absolute; inset: 18px; border-radius: 28px; border: 2px dashed rgba(255, 255, 255, 0.6); }
 .drop-veil p { font: 700 clamp(1.6rem, 4vw, 3rem) var(--display); letter-spacing: 0.06em; text-transform: uppercase; background: var(--accent); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* crop dialog */
+.crop { width: min(560px, 92vw); padding: 1.5rem; background: rgba(12, 10, 16, 0.92); color: var(--fg); border: 1px solid var(--line); border-radius: 22px; backdrop-filter: blur(20px); }
+.crop::backdrop { background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(8px); }
+.crop h3 { margin: 0 0 0.3rem; font: 700 0.85rem var(--display); letter-spacing: 0.16em; text-transform: uppercase; }
+.crop canvas { display: block; width: 100%; aspect-ratio: 1; margin: 0.6rem 0 1rem; border-radius: 14px; cursor: grab; touch-action: none; }
+.crop canvas:active { cursor: grabbing; }
+.crop-zoom { display: flex; align-items: center; gap: 0.8rem; color: var(--muted); font-size: 0.8rem; }
+.crop .actions { justify-content: flex-end; margin-top: 1.2rem; }
+#cover-adjust { margin-top: 0.8rem; }
 
 /* progress dialog */
 .progress { width: min(460px, 90vw); padding: 1.7rem; background: rgba(12, 10, 16, 0.9); color: var(--fg); border: 1px solid var(--line); border-radius: 22px; backdrop-filter: blur(20px); }

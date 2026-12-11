@@ -37,6 +37,8 @@ jobs:
       - name: Build the visualizer
         working-directory: visualizer
         run: |
+          # Installs on an Apple Mac record Apple's internal npm mirror; fetch from the public registry instead.
+          sed -i 's#"resolved": "https://npm.apple.com/#"resolved": "https://registry.npmjs.org/#g' package-lock.json
           npm ci
           npm run build
       - name: Assemble the site

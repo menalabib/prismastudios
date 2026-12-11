@@ -9,7 +9,7 @@ export interface Project {
   artist: string;
   cover: string | null; // JPEG data URL
   rows: string[];       // pasted lyric rows, gaps included
-  times: number[];      // times of the rows synced so far
+  times: (number | null)[]; // each row's time, null where it has none
   preset: PresetId;
   youtubeFps: number;
   style: string;

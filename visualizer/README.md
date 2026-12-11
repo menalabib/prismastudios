@@ -23,9 +23,9 @@ Then open http://localhost:5179 in Chrome.
 ## Use it
 
 1. **Song** — drop a WAV, MP3 or M4A. Title, artist and cover art are optional. The app finds the tempo and the loudest 30 s for Reels.
-2. **Lyrics** (optional) — paste one line per row (an empty row is an instrumental break), press **Tap to sync**, and press **Space** as each line starts. **⌫** undoes the last tap, **Esc** stops. Afterwards, click a line to hear it, use **← / →** to nudge it 50 ms (**Shift** for 10 ms), or drag its block under the waveform. `.lrc` files import and export.
+2. **Lyrics** (optional) — paste one line per row (an empty row is an instrumental break; a line in parentheses shows as a softer backing vocal), press **Tap to sync**, and press **Space** as each line starts. **⌫** undoes the last tap, **Esc** stops. Afterwards, type any line's time (like `1:02.35`), click a line to hear it, use **← / →** to nudge it 50 ms (**Shift** for 10 ms), drag its block under the waveform, or select a line and press **Sync from this line** to re-tap from there. Editing the text keeps every timing that still applies. `.lrc` files import and export (as `Title - Lyrics.lrc`).
 3. **Format** — pick Reels, YouTube or Canvas. Drag the white handles on the waveform to choose the section. For Canvas, the loop snaps to bars; if they feel off, put the playhead on a downbeat and press **Beat 1 here**, or fix the tempo with **÷2 / ×2**.
-4. **Style** — Prisma Spectrum, with kick pulse, glow, grain, bar count, peak caps, particles, and show/hide for the cover, title and lyrics.
+4. **Style** — Prisma Glow: the cover's own colours fill the frame as a slowly moving field, with bokeh and light rays that answer the music, the cover floating as a card, a spectrum ridge along the bottom, and lyrics that light up word by word. Sliders for glow, motion, bokeh, rays, spectrum height and grain; switches for Prisma colours, Lemon Milk lyrics, and the cover, title and lyrics.
 5. **Export** — one format, or all three. Files download as `Title - Format.mp4`.
 
 Your work on each song saves itself in the browser and comes back when you drop the same file again. **Save project** writes a `.prisma.json` you can open later or on another machine (drop the song first).
@@ -46,7 +46,7 @@ Your work on each song saves itself in the browser and comes back when you drop 
 - `src/lyrics/` — LRC parsing and writing, the active line at a time, tap-sync
 - `src/presets.ts` — formats, safe areas, section rules, Canvas bar snapping
 - `src/render/frame.ts` — everything a style needs for one frame; a pure function of the song, settings and time
-- `src/styles/` — style plugins; `prism.ts` is Prisma Spectrum. A new style is a `Style` object added to `styles/index.ts`
+- `src/styles/` — style plugins; `prism.ts` is Prisma Glow, `palette.ts` reads colours and a blurred copy from the cover. A new style is a `Style` object added to `styles/index.ts`
 - `src/export/encode.ts` — renders every frame and encodes the MP4 (Mediabunny)
 - `src/ui/`, `src/main.ts`, `index.html` — the app
 - `harness.html`, `src/harness.ts` — a test page the browser tests drive

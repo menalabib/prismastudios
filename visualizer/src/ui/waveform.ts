@@ -2,6 +2,7 @@ import { SPECTRUM } from "../brand";
 import type { Range } from "../types";
 
 export interface WaveLine {
+  row: number;  // the lyric row this block times
   time: number;
   end: number;
   text: string;

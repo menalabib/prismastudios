@@ -5,7 +5,7 @@ import { exportSupport, exportVideo } from "./export/encode";
 import { ensureFonts } from "./fonts";
 import { parseLrc, serializeLrc } from "./lyrics/lrc";
 import { lineAt } from "./lyrics/timeline";
-import { TapSync } from "./lyrics/tapsync";
+import { TapSync, carryTimes } from "./lyrics/tapsync";
 import {
   CANVAS_MAX, CANVAS_MIN, PRESET_IDS, barStarts, beatsAtTempo, frameCountFor, getPreset, loudestStart, snapCanvasRange, validateRange,
 } from "./presets";
@@ -101,8 +101,9 @@ function toast(message: string, error = false): void {
   toastTimer = window.setTimeout(() => { el.hidden = true; }, error ? 7000 : 3500);
 }
 
-function fmt(t: number, tenths = true): string {
+function fmt(t: number, tenths = true, hundredths = false): string {
   const m = Math.floor(t / 60), s = t - m * 60;
+  if (hundredths) return `${m}:${s.toFixed(2).padStart(5, "0")}`;
   return `${m}:${(tenths ? s.toFixed(1) : Math.floor(s).toString()).padStart(tenths ? 4 : 2, "0")}`;
 }
 
@@ -226,10 +227,17 @@ async function applyProject(p: Project): Promise<void> {
   showCover();
 }
 
-function tapFrom(rows: string[], times: readonly number[]): TapSync {
-  const tap = new TapSync(rows);
-  for (let i = 0; i < Math.min(rows.length, times.length); i++) tap.tap(times[i]);
+function tapFrom(rows: string[], times: readonly (number | null)[]): TapSync {
+  const tap = new TapSync(rows, times);
+  tap.startAt(rows.length);
   return tap;
+}
+
+/** Row index of each timed line, in the order lyrics() lists them. */
+function timedRows(): number[] {
+  const rows: number[] = [];
+  state.tap.timings.forEach((t, i) => { if (t !== null) rows.push(i); });
+  return rows;
 }
 
 /* ---------- preview ---------- */
@@ -299,7 +307,7 @@ function updateTransport(): void {
     range: state.preset === "youtube" ? null : state.ranges[state.preset],
     bars: state.preset === "canvas" ? bars() : [],
     lines: waveLines(),
-    selected: state.selected,
+    selected: timedRows().indexOf(state.selected),
   });
   highlightLines(t);
 }
@@ -331,7 +339,9 @@ function playRate(): number {
 function waveLines(): WaveLine[] {
   const l = lyrics();
   if (!l || !state.track) return [];
+  const rows = timedRows();
   return l.lines.map((line, i) => ({
+    row: rows[i],
     time: line.time,
     end: i + 1 < l.lines.length ? l.lines[i + 1].time : Math.min(state.track!.duration, line.time + 4),
     text: line.text,
@@ -351,10 +361,10 @@ const wave = new Waveform($<HTMLCanvasElement>("#wave"), {
     updateRangeLabel();
   },
   moveLine(i, t, done) {
-    state.tap.setTime(i, t);
+    state.tap.setTime(timedRows()[i], t);
     if (done) { save(); renderLines(); }
   },
-  pickLine(i) { selectLine(i, false); },
+  pickLine(i) { selectLine(timedRows()[i], false); },
 });
 
 function updateRangeLabel(): void {
@@ -375,11 +385,8 @@ function rowsFromText(): string[] {
 }
 
 function onLyricsEdited(): void {
-  // Timings stay on the rows above the first changed row; rows from there on need syncing again.
-  const rows = rowsFromText(), old = state.tap.rows;
-  let same = 0;
-  while (same < rows.length && same < old.length && rows[same] === old[same]) same++;
-  state.tap = tapFrom(rows, state.tap.timings.slice(0, same));
+  const rows = rowsFromText();
+  state.tap = tapFrom(rows, carryTimes(state.tap.rows, state.tap.timings, rows));
   renderLines();
   save();
 }
@@ -393,9 +400,21 @@ function renderLines(): void {
     li.classList.toggle("gap", text === "");
     li.classList.toggle("selected", i === state.selected);
     li.classList.toggle("next", state.syncing && i === state.tap.index);
-    const t = document.createElement("span");
+    const t = document.createElement("input");
     t.className = "t";
-    t.textContent = i < times.length ? fmt(times[i]).replace(/^0:/, "") + "s" : "—";
+    t.type = "text";
+    t.inputMode = "decimal";
+    t.spellcheck = false;
+    t.placeholder = "—:—";
+    t.title = "Type a time, like 1:02.35";
+    t.setAttribute("aria-label", `Time of line ${i + 1}`);
+    t.value = times[i] !== null ? fmt(times[i]!, true, true) : "";
+    t.addEventListener("click", (e) => e.stopPropagation());
+    t.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") t.blur();
+      if (e.key === "Escape") { t.value = times[i] !== null ? fmt(times[i]!, true, true) : ""; t.blur(); }
+    });
+    t.addEventListener("change", () => setRowTime(i, t.value));
     const s = document.createElement("span");
     s.className = "text";
     s.textContent = text || "(break)";
@@ -403,17 +422,39 @@ function renderLines(): void {
     return li;
   }));
   ($("#sync-start") as HTMLButtonElement).disabled = !state.track || rows.length === 0;
-  ($("#lrc-export") as HTMLButtonElement).disabled = times.length === 0;
-  $("#sync-start").textContent = state.syncing ? "Stop syncing" : times.length ? "Sync again" : "Tap to sync";
+  const anyTimed = times.some((t) => t !== null);
+  ($("#lrc-export") as HTMLButtonElement).disabled = !anyTimed;
+  $("#sync-start").textContent = state.syncing ? "Stop syncing" : state.selected >= 0 && anyTimed ? "Sync from this line" : anyTimed ? "Sync again" : "Tap to sync";
   $("#sync-banner").hidden = !state.syncing;
   $("#sync-next").textContent = state.syncing ? (state.tap.done ? "All lines synced ✓ — Esc to finish, ⌫ to redo the last" : rows[state.tap.index] || "(break)") : "";
   lastHighlight = -2;
 }
 
+/** Parses "1:02.35", "62.35" or "1:02"; null when it isn't a time. */
+function parseTime(text: string): number | null {
+  const m = text.trim().replace(",", ".").match(/^(?:(\d+):)?(\d+(?:\.\d*)?)$/);
+  if (!m) return null;
+  return (m[1] ? Number(m[1]) * 60 : 0) + Number(m[2]);
+}
+
+function setRowTime(i: number, text: string): void {
+  if (text.trim() === "") {
+    state.tap.clearTime(i);
+  } else {
+    const t = parseTime(text);
+    if (t === null) { toast(`“${text}” isn't a time. Use minutes:seconds, like 1:02.35.`, true); renderLines(); return; }
+    const [lo, hi] = state.tap.bounds(i);
+    state.tap.setTime(i, t);
+    if (t < lo || t > hi) toast(`Line ${i + 1} has to stay between its neighbours, so it's at ${fmt(state.tap.timings[i]!, true, true)}.`);
+  }
+  save();
+  renderLines();
+}
+
 function highlightLines(t: number): void {
   const l = lyrics();
   const active = l ? lineAt(l, t) : null;
-  const index = active ? active.index : -1;
+  const index = active ? timedRows()[active.index] : -1;
   if (index === lastHighlight) return;
   lastHighlight = index;
   $("#lines").querySelectorAll("li").forEach((li, i) => li.classList.toggle("current", i === index));
@@ -423,18 +464,26 @@ function selectLine(i: number, play = true): void {
   state.selected = i;
   renderLines();
   const time = state.tap.timings[i];
-  if (time !== undefined && play) player.play(Math.max(0, time - 1), playRate());
+  if (time !== null && time !== undefined && play) player.play(Math.max(0, time - 1), playRate());
   updatePlayButton();
 }
 
 function startSync(): void {
   if (state.syncing) { stopSync(); return; }
   if (!state.track) return;
-  state.tap = new TapSync(rowsFromText());
+  const rows = rowsFromText();
+  state.tap = tapFrom(rows, carryTimes(state.tap.rows, state.tap.timings, rows));
+  // Start from the selected line, or the first untimed one, or the top.
+  const times = state.tap.timings;
+  const firstUntimed = times.findIndex((t) => t === null);
+  const from = state.selected >= 0 ? state.selected : firstUntimed > 0 ? firstUntimed : 0;
+  state.tap.startAt(from);
+  let before = 0;
+  for (let k = from - 1; k >= 0; k--) if (times[k] !== null) { before = times[k]!; break; }
   state.syncing = true;
   state.selected = -1;
   $("[data-tab=lyrics]").click();
-  player.play(0, playRate());
+  player.play(from > 0 ? Math.max(0, before - 0.5) : 0, playRate());
   updatePlayButton();
   renderLines();
 }
@@ -674,7 +723,7 @@ $<HTMLInputElement>("#lrc-file").addEventListener("change", async (e) => {
 });
 $("#lrc-export").addEventListener("click", () => {
   const l = state.tap.toLyrics({ title: state.title || undefined, artist: state.artist || undefined });
-  download(new Blob([serializeLrc(l)], { type: "text/plain" }), `${state.title || "lyrics"}.lrc`);
+  download(new Blob([serializeLrc(l)], { type: "text/plain" }), `${state.title || "Song"} - Lyrics.lrc`);
 });
 
 $("#play").addEventListener("click", togglePlay);

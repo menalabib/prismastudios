@@ -5,10 +5,11 @@ import { aurora } from "./aurora";
 import { bloom } from "./bloom";
 import { dunes } from "./dunes";
 import { pool } from "./pool";
+import { signal } from "./signal";
 import { vinyl } from "./vinyl";
 import { water } from "./water";
 
-export const STYLES: Style[] = [prism, vinyl, pool, dunes, water, bloom, andalus, aurora];
+export const STYLES: Style[] = [prism, vinyl, pool, dunes, water, bloom, andalus, aurora, signal];
 
 export function getStyle(id: string): Style {
   return STYLES.find((s) => s.id === id) ?? prism;

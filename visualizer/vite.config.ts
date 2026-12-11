@@ -10,10 +10,8 @@ export default defineConfig({
   build: {
     target: "es2022",
     rollupOptions: {
-      input: {
-        main: resolve(root, "index.html"),
-        harness: resolve(root, "harness.html"),
-      },
+      // The test harness is served by the dev server only; the public build is the app alone.
+      input: { main: resolve(root, "index.html") },
     },
   },
   test: { include: ["test/unit/**/*.test.ts"] },

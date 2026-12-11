@@ -1096,6 +1096,14 @@ function renderStyleCards(): void {
   }
 }
 
+// Phones and browsers without the encoders can preview everything but can't export: say so up front.
+const cannotExport = typeof VideoEncoder === "undefined" || typeof AudioEncoder === "undefined" || matchMedia("(pointer: coarse)").matches;
+if (cannotExport && !sessionStorage.getItem("prisma-viz:device-note")) $("#device-note").hidden = false;
+$("#device-note-close").addEventListener("click", () => {
+  $("#device-note").hidden = true;
+  sessionStorage.setItem("prisma-viz:device-note", "1");
+});
+
 new ResizeObserver(layoutScreen).observe($("#preview-wrap"));
 go("song");
 keepStorage();

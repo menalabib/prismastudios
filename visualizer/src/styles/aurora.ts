@@ -42,7 +42,7 @@ const fields = new Map<string, { canvas: Canvas; image: ImageData; acc: Float32A
  * The aurora on a coarse grid: for each curtain, a wavering hem with light rising above it in
  * fine vertical rays, coloured from hem to crown, all added together and drawn large.
  */
-function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, env: number): void {
+function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, env: number): Canvas {
   const { width: W, height: H, features: f } = frame;
   const amount = Number(frame.params.glow ?? 0.75);
   const gw = Math.round((W > H ? 300 : 230) * Math.max(0.5, drawScale(ctx))), gh = Math.round((gw * H) / W);
@@ -62,11 +62,27 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   const mids = drive(frame).mids;
   const s = (w: number) => clock.t * clock.speed(w);
   const wide = W > H;
+  // Choruses carry the crowns into further colours of the palette.
+  const n = pal.accents.length;
+  const lift2 = clamp((f.energy - 0.35) * 2.2);
+  const crown = (i: number) => mixRGB(pal.accents[i % n], pal.accents[(i + 2) % n], lift2 * 0.8);
   const curtains = [
-    { base: wide ? 0.52 : 0.46, height: 0.3, c0: pal.accents[4 % pal.accents.length] ?? pal.accents[0], c1: pal.accents[2 % pal.accents.length], phase: 0 },
-    { base: wide ? 0.42 : 0.36, height: 0.22, c0: pal.accents[3 % pal.accents.length], c1: pal.accents[1 % pal.accents.length], phase: 2.1 },
-    { base: wide ? 0.6 : 0.56, height: 0.18, c0: pal.accents[5 % pal.accents.length] ?? pal.accents[0], c1: pal.accents[0], phase: 4.2 },
+    { base: wide ? 0.52 : 0.46, height: 0.3, c0: pal.accents[4 % n] ?? pal.accents[0], c1: crown(2), phase: 0 },
+    { base: wide ? 0.42 : 0.36, height: 0.22, c0: pal.accents[3 % n], c1: crown(1), phase: 2.1 },
+    { base: wide ? 0.6 : 0.56, height: 0.18, c0: pal.accents[5 % n] ?? pal.accents[0], c1: crown(0), phase: 4.2 },
   ];
+  // Pulses of light that race along the curtains on the last two beats, each from its own side.
+  const pulses: { at: number; s: number }[] = [];
+  if (f.beatIndex >= 0 && Number.isFinite(f.sinceBeat)) {
+    const interval = f.beatPhase > 0.02 ? f.sinceBeat / f.beatPhase : 0.6;
+    for (let k = 0; k < 2; k++) {
+      const age = f.sinceBeat + k * interval;
+      if (age > 1.2) break;
+      const fromLeft = (f.beatIndex - k) % 2 === 0;
+      const run = ease(age / 1.2) * 1.3 - 0.15;
+      pulses.push({ at: fromLeft ? run : 1 - run, s: (1 - age / 1.2) * (0.8 + drive(frame).bass) });
+    }
+  }
   for (const c of curtains) {
     for (let x = 0; x < gw; x++) {
       const u = x / gw;
@@ -76,7 +92,8 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
       const sway = 1 + 1.2 * mids;
       const hem = c.base + 0.05 * sway * Math.sin(u * 5.1 + s(0.09) + c.phase) + 0.025 * sway * Math.sin(u * 13.7 - s(0.14) + c.phase * 2);
       const height = c.height * (0.35 + 0.9 * v) * lift;
-      const rays = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(u * 61 + s(0.8) + c.phase)) * (0.6 + 0.4 * Math.sin(u * 23 - s(0.5)));
+      let rays = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(u * 61 + s(0.8) + c.phase)) * (0.6 + 0.4 * Math.sin(u * 23 - s(0.5)));
+      for (const p of pulses) rays *= 1 + 1.6 * p.s * Math.exp(-(((u - p.at) / 0.07) ** 2));
       const hemY = hem * gh, top = (hem - height) * gh, ceiling = (hem - height * 1.6) * gh;
       const y0 = Math.max(0, Math.floor(ceiling)), y1 = Math.min(gh - 1, Math.ceil(hemY + gh * 0.02));
       for (let y = y0; y <= y1; y++) {
@@ -109,6 +126,43 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   ctx.globalAlpha = 0.5;
   ctx.drawImage(field.canvas as CanvasImageSource, -W * 0.02, -H * 0.02, W * 1.04, H * 1.04);
   ctx.restore();
+  return field.canvas;
+}
+
+/* ---------- shooting stars ---------- */
+
+/** Every so often, a meteor streaks across: more of them when the highs are lively. */
+function drawMeteors(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, env: number): void {
+  const highs = drive(frame).highs;
+  const { width: W, height: H } = frame;
+  const t = frame.preset.loop ? frame.local : frame.t;
+  const slot = 0.55;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  for (let k = 0; k < 3; k++) {
+    const id = Math.floor(t / slot) - k;
+    const rand = prng(id * 977 + 13);
+    if (rand() > 0.12 + 0.55 * highs) continue;
+    const age = (t - id * slot) / 0.7;
+    if (age < 0 || age > 1) continue;
+    const x0 = W * (0.15 + rand() * 0.9), y0 = H * (0.05 + rand() * 0.3);
+    const ang = Math.PI * (0.72 + rand() * 0.12), len = W * (0.18 + rand() * 0.2);
+    const head = ease(age);
+    const hx = x0 + Math.cos(ang) * len * head, hy = y0 + Math.sin(ang) * len * head;
+    const tail = len * 0.35 * (1 - age * 0.5);
+    const tx = hx - Math.cos(ang) * tail, ty = hy - Math.sin(ang) * tail;
+    const g = ctx.createLinearGradient(tx, ty, hx, hy);
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(1, rgba(mixRGB(pal.light, [255, 255, 255], 0.6), (1 - age) * env));
+    ctx.strokeStyle = g;
+    ctx.lineWidth = Math.max(1.2, 2.4 * (W / 1080));
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(hx, hy);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /* ---------- land ---------- */
@@ -117,8 +171,37 @@ function ridge(u: number, seed: number): number {
   return 0.5 * Math.sin(u * 6.3 + seed) + 0.25 * Math.sin(u * 15.1 + seed * 2) + 0.12 * Math.sin(u * 37 + seed * 3);
 }
 
-function drawLand(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette): void {
+const LAKE = 0.9; // the far shore of the lake, as a fraction of the height
+
+function drawLand(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, sky: Canvas, clock: Clock, env: number): void {
   const { width: W, height: H } = frame;
+  const lake = H * LAKE;
+  // The lake: dark water holding a wavering reflection of the sky.
+  ctx.save();
+  ctx.fillStyle = rgba(mixRGB(pal.deep, [0, 0, 0], 0.55), 1);
+  ctx.fillRect(0, lake, W, H - lake);
+  ctx.beginPath();
+  ctx.rect(0, lake, W, H - lake);
+  ctx.clip();
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = 0.5 * env;
+  // Seen at a low angle, the whole height of the aurora folds into the narrow lake.
+  ctx.translate(0, H);
+  ctx.scale(1, -1);
+  const sh = sky.height;
+  ctx.drawImage(sky as CanvasImageSource, 0, sh * 0.2, sky.width, sh * 0.5, 0, 0, W, H - lake);
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  for (let i = 0; i < 26; i++) {
+    const v = (i + 0.5) / 26;
+    const y = lake + v * (H - lake);
+    const x = W * (((i * 0.37 + clock.t * clock.speed(0.05 + (i % 5) * 0.01)) % 1.4) - 0.2);
+    ctx.fillStyle = rgba(pal.light, 0.06 * (1 - v) * env);
+    ctx.fillRect(x, y, W * (0.12 + 0.2 * ((i * 7) % 5) / 5), 1.5 * (W / 1080));
+  }
+  ctx.restore();
+  // Two mountain ridges down to the shore.
   const layers: [number, number, RGB][] = [
     [0.8, 0.05, mixRGB(pal.deep, [10, 14, 24], 0.4)],
     [0.86, 0.04, mixRGB(pal.deep, [0, 0, 0], 0.6)],
@@ -126,12 +209,12 @@ function drawLand(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette): vo
   layers.forEach(([base, amp, col], li) => {
     ctx.fillStyle = rgba(col, 1);
     ctx.beginPath();
-    ctx.moveTo(0, H);
+    ctx.moveTo(0, lake);
     for (let i = 0; i <= 80; i++) {
       const u = i / 80;
-      ctx.lineTo(u * W, (base - amp * (0.6 + ridge(u, li * 3 + 1))) * H);
+      ctx.lineTo(u * W, Math.min(lake, (base - amp * (0.6 + ridge(u, li * 3 + 1))) * H));
     }
-    ctx.lineTo(W, H);
+    ctx.lineTo(W, lake);
     ctx.closePath();
     ctx.fill();
   });
@@ -241,8 +324,9 @@ export const aurora: Style = {
     const scale = wide ? H / 1080 : W / 1080;
     ctx.save();
     drawSky(ctx, frame, pal, clock, env.intro);
-    drawAurora(ctx, frame, pal, clock, env.intro);
-    drawLand(ctx, frame, pal);
+    const sky = drawAurora(ctx, frame, pal, clock, env.intro);
+    drawMeteors(ctx, frame, pal, env.intro);
+    drawLand(ctx, frame, pal, sky, clock, env.intro);
     if (frame.preset.text && frame.params.showText !== false && (frame.title || frame.artist)) {
       const size = Math.round(28 * scale);
       ctx.globalAlpha = env.text * 0.85;

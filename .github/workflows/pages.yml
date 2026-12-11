@@ -1,0 +1,59 @@
+name: Deploy site
+
+# Publishes the site to GitHub Pages, with the visualizer built into /visualizer/.
+# Settings › Pages › Source must be "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  # Commits made by the playlist workflow don't trigger push events, so deploy after it too.
+  workflow_run:
+    workflows: ["Update playlist"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: visualizer/package-lock.json
+      - name: Build the visualizer
+        working-directory: visualizer
+        run: |
+          npm ci
+          npm run build
+      - name: Assemble the site
+        run: |
+          mkdir _site
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'visualizer' --exclude '_site' ./ _site/
+          cp -r visualizer/dist _site/visualizer
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

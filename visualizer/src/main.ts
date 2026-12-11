@@ -424,6 +424,7 @@ function renderLines(): void {
   ($("#sync-start") as HTMLButtonElement).disabled = !state.track || rows.length === 0;
   const anyTimed = times.some((t) => t !== null);
   ($("#lrc-export") as HTMLButtonElement).disabled = !anyTimed;
+  ($("#sync-clear") as HTMLButtonElement).disabled = !anyTimed || state.syncing;
   $("#sync-start").textContent = state.syncing ? "Stop syncing" : state.selected >= 0 && anyTimed ? "Sync from this line" : anyTimed ? "Sync again" : "Tap to sync";
   $("#sync-banner").hidden = !state.syncing;
   $("#sync-next").textContent = state.syncing ? (state.tap.done ? "All lines synced ✓ — Esc to finish, ⌫ to redo the last" : rows[state.tap.index] || "(break)") : "";
@@ -702,6 +703,14 @@ document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((tab) => tab.
 
 $<HTMLTextAreaElement>("#lyrics-text").addEventListener("input", onLyricsEdited);
 $("#sync-start").addEventListener("click", startSync);
+$("#sync-clear").addEventListener("click", () => {
+  if (!confirm("Clear the times of every line? The lyrics stay.")) return;
+  state.tap = new TapSync([...state.tap.rows]);
+  state.selected = -1;
+  renderLines();
+  save();
+  toast("Times cleared. Press Tap to sync to start again.");
+});
 $("#lines").addEventListener("click", (e) => {
   const li = (e.target as HTMLElement).closest("li");
   if (li) selectLine(Number(li.dataset.index));

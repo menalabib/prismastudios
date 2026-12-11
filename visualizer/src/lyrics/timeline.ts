@@ -54,6 +54,8 @@ export function lineAt(lyrics: Lyrics, t: number, opts?: { maxHold?: number }): 
     }
   }
 
+  const before = lines[index - 1];
+  const prev = before && before.text !== "" ? before.text : null;
   const progress = Math.min(1, Math.max(0, (t - line.time) / (end - line.time)));
-  return { index, text: line.text, next, progress };
+  return { index, text: line.text, prev, next, start: line.time, end, progress };
 }

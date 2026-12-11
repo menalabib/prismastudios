@@ -34,8 +34,11 @@ export interface Lyrics {
 export interface ActiveLyric {
   index: number;
   text: string;
+  prev: string | null; // the line before, when it ended just now (no gap between)
   next: string | null;
-  progress: number; // 0..1 across the line
+  start: number;       // seconds
+  end: number;         // seconds: the next line's time, or the estimated sung end
+  progress: number;    // 0..1 across the line
 }
 
 export interface Rect {
@@ -71,6 +74,10 @@ export interface FrameFeatures {
   peaks: Float32Array;    // bins, 0..1: recent maxima falling under gravity, for peak caps
   pulse: number;         // 0..1, peaks on a beat and decays
   beatPhase: number;     // 0..1 position between beats
+  beatIndex: number;     // index of the last beat at or before t, -1 before the first
+  sinceBeat: number;     // seconds since that beat
+  energy: number;        // 0..1, loudness over the last few seconds: verses low, choruses high
+  echo: Float32Array;    // bins, the spectrum a moment earlier, for trails
 }
 
 export type StyleParams = Record<string, number | boolean>;

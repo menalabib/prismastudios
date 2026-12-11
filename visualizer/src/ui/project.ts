@@ -20,29 +20,6 @@ export interface Project {
   beatOne: number;
 }
 
-function key(name: string, duration: number): string {
-  return `prisma-viz:${name}:${duration.toFixed(1)}`;
-}
-
-/** Saves the project in the browser; false when storage is full or blocked. */
-export function autosave(p: Project): boolean {
-  try {
-    localStorage.setItem(key(p.song.name, p.song.duration), JSON.stringify(p));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function restore(name: string, duration: number): Project | null {
-  try {
-    const raw = localStorage.getItem(key(name, duration));
-    return raw ? parseProject(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
 export function parseProject(json: string): Project {
   const p = JSON.parse(json) as Project;
   if (p.app !== "prisma-visualizer" || p.version !== 1) throw new Error("That file isn't a Prisma Visualizer project.");

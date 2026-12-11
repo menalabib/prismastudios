@@ -14,7 +14,8 @@ import { STYLES, defaultParams, getStyle } from "./styles";
 import type { FeatureTrack, Lyrics, Preset, PresetId, Range, StyleParams } from "./types";
 import { Backdrop, applyAccents } from "./ui/backdrop";
 import { Player } from "./ui/player";
-import { autosave, coverDataUrl, download, parseProject, restore, type Project } from "./ui/project";
+import { coverDataUrl, download, parseProject, type Project } from "./ui/project";
+import { clearSession, keepStorage, loadSession, saveSession, type Session } from "./ui/session";
 import { Waveform, type WaveLine } from "./ui/waveform";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -115,69 +116,89 @@ function fmt(t: number, tenths = true, hundredths = false): string {
 
 /* ---------- song loading ---------- */
 
-async function loadSong(file: File): Promise<void> {
+/** A project opened before its song, applied when that song arrives. */
+let pendingProject: Project | null = null;
+/** The art file as dropped, kept until a song arrives to store it with. */
+let coverFile: Blob | null = null;
+
+/** Loads a song: a new file, or the saved creation when resume is given. */
+async function loadSong(file: Blob, name: string, resume?: Session): Promise<void> {
   try {
     player.pause();
     updatePlayButton();
     const firstSong = state.track === null;
     if (step === "song") {
       $("#processing").hidden = false;
-      $("#processing-text").textContent = `Listening to “${file.name.replace(/\.[^.]+$/, "")}”…`;
+      $("#processing-text").textContent = resume ? "Picking up where you left off…" : `Listening to “${name.replace(/\.[^.]+$/, "")}”…`;
       document.body.classList.add("processing");
       // Let the listening animation paint before decoding takes the thread.
       await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
     } else {
-      toast(`Listening to ${file.name}…`);
+      toast(`Listening to ${name}…`);
     }
-    const hadSong = state.track !== null;
     const song = await decodeSong(await file.arrayBuffer());
     await ensureFonts();
     const track = analyze(song.mono, song.buffer.sampleRate, { fps: 30 });
     state.song = song;
     state.track = track;
-    state.fileName = file.name;
+    state.fileName = name;
     state.bpm = Math.round(track.bpm * 10) / 10 || 120;
     state.beatOne = track.beats[0] ?? 0;
     state.beatsPerBar = 4;
-    const saved = restore(file.name, track.duration);
-    if (!saved && hadSong) {
-      // A different song starts clean; artist, cover and style carry over.
+    const opened = pendingProject && pendingProject.song.name === name ? pendingProject : null;
+    pendingProject = null;
+    const project = resume?.project ?? opened;
+    if (!project && !firstSong) {
+      // A different song starts clean; artist, art and style carry over.
       state.title = "";
       state.tap = new TapSync([]);
       state.selected = -1;
       $<HTMLTextAreaElement>("#lyrics-text").value = "";
     }
-    if (!saved && state.tap.rows.length === 0) state.tap = tapFrom(rowsFromText(), []);
-    state.title ||= file.name.replace(/\.[^.]+$/, "").replace(/\s*[-_]\s*(final|master|mix|v\d+).*$/i, "");
+    if (!project && state.tap.rows.length === 0) state.tap = tapFrom(rowsFromText(), []);
+    state.title ||= name.replace(/\.[^.]+$/, "").replace(/\s*[-_]\s*(final|master|mix|v\d+).*$/i, "");
     defaultRanges();
     player.setBuffer(song.buffer);
-    if (saved) {
-      await applyProject(saved);
+    if (project) {
+      await applyProject(project);
       renderStyles();
     }
+    if (resume?.cover) {
+      state.cover = await createImageBitmap(resume.cover);
+      showCover();
+    }
+    if (!resume) await saveSession({ audio: file, audioName: name, ...(firstSong ? { cover: null } : {}) });
+    if (!resume && firstSong && coverFile) await saveSession({ cover: coverFile });
     const summary = `${fmt(track.duration, false)}${track.bpm ? ` · ${Math.round(track.bpm)} BPM` : ""}`;
-    $("#song-meta").innerHTML = `<b>${escapeHtml(file.name)}</b><br>${summary}`;
-    $("#cover-eyebrow").textContent = `${state.title || file.name} · ${summary}`;
+    $("#song-meta").innerHTML = `<b>${escapeHtml(name)}</b><br>${summary}`;
+    $("#cover-eyebrow").textContent = `${state.title || name} · ${summary}`;
     $("#dock").hidden = false;
+    $("#new-creation").hidden = false;
     ($("#play") as HTMLButtonElement).disabled = false;
     setCoverLook();
     refreshAll();
-    player.seek(0);
+    player.seek(resume?.playhead ?? 0);
     if (step === "song") {
-      $("#processing-text").textContent = saved ? "Welcome back — picking up where you left off." : `Got it · ${summary}`;
-      await new Promise((r) => setTimeout(r, saved ? 1200 : 900));
+      $("#processing-text").textContent = resume ? "Welcome back." : `Got it · ${summary}`;
+      await new Promise((r) => setTimeout(r, resume ? 700 : 900));
       $("#processing").hidden = true;
       document.body.classList.remove("processing");
     }
-    if (saved) {
+    if (resume) {
+      const at = STEPS.includes(resume.step as Step) ? (resume.step as Step) : "cover";
+      STEPS.slice(0, STEPS.indexOf(at) + 1).forEach((s) => reached.add(s));
+      if (resume.project && at !== "studio" && state.cover) reached.add("style");
+      go(at === "song" ? "cover" : at);
+    } else if (opened) {
       reachAll();
       go("studio");
-      if (step !== "song") toast("Welcome back — your lyrics and settings are restored.");
+      toast("Project opened.");
     } else if (firstSong || !state.cover) {
       go("cover");
     } else {
-      toast(`Loaded ${file.name}. Your art and style carried over.`);
+      toast(`Loaded ${name}. Your art and style carried over.`);
     }
+    save();
   } catch (e) {
     $("#processing").hidden = true;
     document.body.classList.remove("processing");
@@ -203,8 +224,10 @@ async function loadCover(file: Blob): Promise<void> {
   try {
     state.cover = await createImageBitmap(file);
     state.coverUrl = await coverDataUrl(state.cover);
+    coverFile = file;
     showCover();
     setCoverLook();
+    if (state.track) void saveSession({ cover: file });
     save();
     if (step === "cover") {
       $("#cover-heading").textContent = "Beautiful.";
@@ -249,11 +272,22 @@ function project(): Project | null {
 }
 
 let warnedStorage = false;
+let saveTimer = 0;
+
+/** Keeps the creation in the browser a moment after each change, so a refresh loses nothing. */
 function save(): void {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveNow, 300);
+}
+
+async function saveNow(): Promise<void> {
+  clearTimeout(saveTimer);
   const p = project();
-  if (p && !autosave(p) && !warnedStorage) {
+  if (!p) return;
+  const ok = await saveSession({ project: p, step, playhead: player.time });
+  if (!ok && !warnedStorage) {
     warnedStorage = true;
-    toast("The browser's storage is full, so this song won't restore itself. Use Save project to keep your work.", true);
+    toast("This browser won't keep the creation, so a refresh would lose it. Use Save project to keep your work.", true);
   }
 }
 
@@ -732,7 +766,7 @@ function dropZone(zone: HTMLElement, input: HTMLInputElement, accept: (f: File) 
 const isAudio = (f: File) => f.type.startsWith("audio/") || /\.(wav|mp3|m4a|aac|flac|aiff?)$/i.test(f.name);
 const isImage = (f: File) => f.type.startsWith("image/");
 
-dropZone($("#song-drop"), $<HTMLInputElement>("#song-file"), isAudio, (f) => void loadSong(f));
+dropZone($("#song-drop"), $<HTMLInputElement>("#song-file"), isAudio, (f) => void loadSong(f, f.name));
 dropZone($("#cover-drop"), $<HTMLInputElement>("#cover-file"), isImage, (f) => void loadCover(f));
 
 // The whole page takes a dropped song or image, with a veil saying what it will do.
@@ -756,14 +790,15 @@ document.addEventListener("drop", (e) => {
   veil.classList.remove("on");
   veil.hidden = true;
   const f = e.dataTransfer?.files[0];
-  if (f && isAudio(f)) void loadSong(f);
+  if (f && isAudio(f)) void loadSong(f, f.name);
   else if (f && isImage(f)) void loadCover(f);
   else if (f) toast(`${f.name} isn't a song or an image.`, true);
 });
 
-$("#cover-remove").addEventListener("click", () => { state.cover = null; state.coverUrl = null; showCover(); setCoverLook(); save(); });
+$("#cover-remove").addEventListener("click", () => { state.cover = null; state.coverUrl = null; showCover(); setCoverLook(); void saveSession({ cover: null }); save(); });
 $("#change-art").addEventListener("click", () => $<HTMLInputElement>("#cover-file").click());
 $("#change-song").addEventListener("click", () => $<HTMLInputElement>("#song-file").click());
+$("#new-creation").addEventListener("click", () => void startNew());
 document.querySelectorAll<HTMLInputElement>(".title-input").forEach((input) => input.addEventListener("input", () => {
   state.title = input.value;
   refreshAll();
@@ -879,7 +914,7 @@ $<HTMLInputElement>("#open-project").addEventListener("change", async (e) => {
       return;
     }
     if (!state.track) {
-      autosave(p);
+      pendingProject = p;
       toast(`Now drop “${p.song.name}” to continue this project.`);
       return;
     }
@@ -963,6 +998,39 @@ function go(next: Step): void {
   });
   requestAnimationFrame(layoutScreen);
   refreshAll();
+  if (state.track) save();
+}
+
+/** Clears the creation and returns to the first step, with the Prisma look. */
+async function startNew(): Promise<void> {
+  if (!confirm("Start a new creation? This one will be cleared — use Save project first if you want to keep it.")) return;
+  player.pause();
+  updatePlayButton();
+  if (state.syncing) stopSync();
+  clearTimeout(saveTimer);
+  await clearSession();
+  const style = STYLES[0];
+  Object.assign(state, {
+    song: null, fileName: "", track: null, title: "", artist: "", cover: null, coverUrl: null,
+    preset: "reels", youtubeFps: 30, style: style.id, params: defaultParams(style),
+    ranges: { reels: { start: 0, end: REELS_DEFAULT }, canvas: { start: 0, end: 6 } },
+    bpm: 120, beatsPerBar: 4, beatOne: 0, tap: new TapSync([]), syncing: false, selected: -1,
+  });
+  $<HTMLTextAreaElement>("#lyrics-text").value = "";
+  coverFile = null;
+  $("#cover-heading").textContent = "Now, the album art";
+  $("#cover-lead").textContent = "Drag it anywhere on this page, or click to browse. Its colours set the mood from here on.";
+  $("#cover-next").hidden = true;
+  $("#cover-skip").hidden = false;
+  $("#dock").hidden = true;
+  $("#new-creation").hidden = true;
+  ($("#play") as HTMLButtonElement).disabled = true;
+  showCover();
+  setCoverLook();
+  renderStyles();
+  reached.clear();
+  reached.add("song");
+  go("song");
 }
 
 /* ---------- style cards ---------- */
@@ -1019,6 +1087,13 @@ function renderStyleCards(): void {
 
 new ResizeObserver(layoutScreen).observe($("#preview-wrap"));
 go("song");
+keepStorage();
+// Keep the playhead too when the tab is hidden or closed.
+document.addEventListener("visibilitychange", () => { if (document.hidden) void saveNow(); });
+addEventListener("pagehide", () => void saveNow());
+void loadSession().then((saved) => {
+  if (saved?.audio) void loadSong(saved.audio, saved.audioName ?? "song", saved);
+});
 renderPresets();
 renderStyles();
 refreshAll();

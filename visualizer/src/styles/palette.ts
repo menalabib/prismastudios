@@ -122,3 +122,53 @@ export function rgba(c: RGB, a: number): string {
 export function mixRGB(a: RGB, b: RGB, t: number): RGB {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
+
+/* ---------- palettes for styles that don't use the art ---------- */
+
+export const PALETTE_NAMES = ["Prisma", "Gold", "Dusk", "Ocean", "Ember", "Mono", "Phosphor", "Custom"] as const;
+export const CUSTOM_PALETTE = PALETTE_NAMES.length - 1;
+
+const PRESETS: Palette[] = [
+  PRISMA_PALETTE,
+  { accents: [[214, 176, 84], [168, 122, 48], [240, 212, 140], [150, 40, 52]], light: [255, 228, 160], deep: [12, 10, 26] },
+  { accents: [[255, 122, 89], [194, 64, 143], [91, 63, 191], [242, 178, 99]], light: [255, 200, 154], deep: [16, 8, 26] },
+  { accents: [[23, 195, 178], [34, 124, 157], [123, 223, 242], [67, 97, 238]], light: [160, 240, 255], deep: [2, 14, 26] },
+  { accents: [[255, 90, 31], [255, 179, 71], [215, 38, 61], [255, 209, 102]], light: [255, 208, 138], deep: [22, 7, 4] },
+  { accents: [[255, 255, 255], [184, 184, 184], [138, 138, 138], [230, 230, 230]], light: [255, 255, 255], deep: [8, 8, 10] },
+  { accents: [[87, 255, 138], [40, 200, 110], [170, 255, 200], [60, 230, 160]], light: [190, 255, 210], deep: [2, 10, 6] },
+];
+
+/** CSS for each palette's swatch dot, in PALETTE_NAMES order. */
+export const PALETTE_SWATCHES = [
+  ...PRESETS.map((p) => `linear-gradient(135deg, ${p.accents.slice(0, 3).map((c) => rgba(c, 1)).join(", ")})`),
+  "conic-gradient(#f66, #fd6, #6f9, #6cf, #c6f, #f66)",
+];
+
+function hexRGB(hex: string): RGB {
+  const h = hex.replace("#", "");
+  return [parseInt(h.slice(0, 2), 16) || 0, parseInt(h.slice(2, 4), 16) || 0, parseInt(h.slice(4, 6), 16) || 0];
+}
+
+/** The palette a no-art style's settings choose, including a custom pair. */
+export function chosenPalette(params: Record<string, unknown>, fallback = 0): Palette {
+  const index = Number(params.palette ?? fallback);
+  if (index !== CUSTOM_PALETTE) return PRESETS[index] ?? PRESETS[fallback];
+  const a = hexRGB(String(params.colourA ?? "#ff2bd9")), b = hexRGB(String(params.colourB ?? "#0cc3e6"));
+  return {
+    accents: [a, b, mixRGB(a, b, 0.5), mixRGB(a, [255, 255, 255], 0.35)],
+    light: mixRGB(mixRGB(a, b, 0.3), [255, 255, 255], 0.45),
+    deep: mixRGB(mixRGB(a, b, 0.5), [0, 0, 0], 0.9),
+  };
+}
+
+/** The palette, custom colour and grain settings every no-art style offers. */
+export function paletteParams(defaultIndex: number): import("../types").ParamSpec[] {
+  return [
+    {
+      key: "palette", label: "Palette", kind: "choice", default: defaultIndex,
+      choices: PALETTE_NAMES.map((_, i) => i), labels: [...PALETTE_NAMES], swatches: PALETTE_SWATCHES,
+    },
+    { key: "colourA", label: "Colour 1", kind: "colour", default: "#ff2bd9", showIf: { key: "palette", equals: CUSTOM_PALETTE } },
+    { key: "colourB", label: "Colour 2", kind: "colour", default: "#0cc3e6", showIf: { key: "palette", equals: CUSTOM_PALETTE } },
+  ];
+}

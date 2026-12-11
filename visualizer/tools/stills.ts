@@ -47,6 +47,7 @@ const scene: Scene = {
   params: { ...defaultParams(style), ...(opt("params") ? JSON.parse(opt("params")!) : {}) },
   title: opt("title") ?? lyrics?.title ?? "", artist: opt("artist") ?? lyrics?.artist ?? "",
   cover: cover as unknown as CanvasImageSource,
+  audio: { left: wav.channels[0], right: wav.channels[Math.min(1, wav.channels.length - 1)], sampleRate: wav.sampleRate },
 };
 
 const out = resolve(opt("out") ?? "out/stills");

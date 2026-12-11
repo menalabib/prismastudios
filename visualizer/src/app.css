@@ -257,7 +257,10 @@ input[type="range"] { width: 100%; accent-color: #fff; }
 .param { display: grid; gap: 0.25rem; }
 .param label { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; }
 .param.toggle label { justify-content: flex-start; gap: 0.5rem; cursor: pointer; }
-.choices { display: flex; gap: 0.35rem; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.swatch { display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.15rem; border-radius: 50%; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3); }
+.param.colour label { align-items: center; }
+.param input[type="color"] { width: 2.4rem; height: 1.6rem; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
 
 /* dock */
 .dock {

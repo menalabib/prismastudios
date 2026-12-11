@@ -89,6 +89,7 @@ const viz = {
       params: { ...defaultParams(style), ...o.params },
       title: o.title ?? lyrics?.title ?? "", artist: o.artist ?? lyrics?.artist ?? "",
       cover: o.coverUrl ? await loadImage(o.coverUrl) : null,
+      audio: { left: song.buffer.getChannelData(0), right: song.buffer.getChannelData(Math.min(1, song.buffer.numberOfChannels - 1)), sampleRate: song.buffer.sampleRate },
     };
     view.width = preset.width;
     view.height = preset.height;

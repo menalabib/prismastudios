@@ -95,10 +95,24 @@ function lyrics(): Lyrics | null {
   return l.lines.length ? l : null;
 }
 
+let samplesCache: { buffer: AudioBuffer; value: Scene["audio"] } | null = null;
+
+/** The song's channels, for styles that draw the waveform itself. */
+function songSamples(): Scene["audio"] {
+  const b = state.song?.buffer;
+  if (!b) return null;
+  if (samplesCache?.buffer !== b) {
+    const left = b.getChannelData(0);
+    samplesCache = { buffer: b, value: { left, right: b.numberOfChannels > 1 ? b.getChannelData(1) : left, sampleRate: b.sampleRate } };
+  }
+  return samplesCache.value;
+}
+
 function sceneFor(id: PresetId, overrides: Partial<Scene> = {}): Scene {
   return {
     track: state.track!, beats: beats(), lyrics: lyrics(), preset: preset(id), range: rangeFor(id),
     params: state.params, title: state.title, artist: state.artist, cover: state.cover,
+    audio: songSamples(),
     ...overrides,
   };
 }
@@ -678,7 +692,8 @@ function renderStyles(): void {
   }));
   const style = getStyle(state.style);
   const box = $("#params");
-  box.replaceChildren(...style.params.map((spec) => {
+  const shown = style.params.filter((spec) => !spec.showIf || (state.params[spec.showIf.key] ?? style.params.find((p) => p.key === spec.showIf!.key)?.default) === spec.showIf.equals);
+  box.replaceChildren(...shown.map((spec) => {
     const wrap = document.createElement("div");
     wrap.className = `param ${spec.kind}`;
     const value = state.params[spec.key] ?? spec.default;
@@ -700,19 +715,34 @@ function renderStyles(): void {
       input.addEventListener("change", () => { state.params = { ...state.params, [spec.key]: input.checked }; save(); });
       label.append(input, spec.label);
       wrap.append(label);
-    } else {
+    } else if (spec.kind === "choice") {
       const label = document.createElement("label");
       label.textContent = spec.label;
       const choices = document.createElement("div");
       choices.className = "choices";
-      for (const c of spec.choices ?? []) {
+      (spec.choices ?? []).forEach((c, ci) => {
         const b = document.createElement("button");
         b.className = `pill tiny${c === value ? " active" : ""}`;
-        b.textContent = String(c);
+        if (spec.swatches?.[ci]) {
+          const dot = document.createElement("i");
+          dot.className = "swatch";
+          dot.style.background = spec.swatches[ci];
+          b.append(dot);
+        }
+        b.append(spec.labels?.[ci] ?? String(c));
         b.addEventListener("click", () => { state.params = { ...state.params, [spec.key]: c }; renderStyles(); save(); });
         choices.append(b);
-      }
+      });
       wrap.append(label, choices);
+    } else if (spec.kind === "colour") {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "color";
+      input.value = String(value);
+      input.addEventListener("input", () => { state.params = { ...state.params, [spec.key]: input.value }; });
+      input.addEventListener("change", save);
+      label.append(spec.label, input);
+      wrap.append(label);
     }
     return wrap;
   }));

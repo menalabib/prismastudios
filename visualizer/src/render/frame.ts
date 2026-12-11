@@ -1,7 +1,7 @@
 import { lineAt } from "../lyrics/timeline";
 import { LOOP_FADE } from "../presets";
 import { BAND_COUNT } from "../types";
-import type { FeatureTrack, Frame, FrameFeatures, Lyrics, Preset, Range, StyleParams } from "../types";
+import type { FeatureTrack, Frame, FrameFeatures, FrameSamples, Lyrics, Preset, Range, StyleParams } from "../types";
 
 /** Everything that decides how a frame looks, apart from its time. */
 export interface Scene {
@@ -14,6 +14,7 @@ export interface Scene {
   title: string;
   artist: string;
   cover: CanvasImageSource | null;
+  audio?: { left: Float32Array; right: Float32Array; sampleRate: number } | null;
 }
 
 const PULSE_DECAY = 0.16; // seconds for the beat pulse to fall to 1/e
@@ -161,5 +162,16 @@ export function buildFrame(scene: Scene, index: number): Frame {
     hasLyrics: showLyrics && scene.lyrics!.lines.some((l) => l.text !== ""),
     title: scene.title, artist: scene.artist, cover: scene.cover,
     params: scene.params,
+    samples: samplesAt(scene, t),
   };
+}
+
+const SAMPLE_WINDOW = 2048;
+
+/** The song's samples just before t, without copying. */
+function samplesAt(scene: Scene, t: number): FrameSamples | null {
+  const a = scene.audio;
+  if (!a) return null;
+  const end = Math.max(SAMPLE_WINDOW, Math.min(a.left.length, Math.round(t * a.sampleRate)));
+  return { left: a.left.subarray(end - SAMPLE_WINDOW, end), right: a.right.subarray(end - SAMPLE_WINDOW, end), sampleRate: a.sampleRate };
 }

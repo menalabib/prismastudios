@@ -80,7 +80,14 @@ export interface FrameFeatures {
   echo: Float32Array;    // bins, the spectrum a moment earlier, for trails
 }
 
-export type StyleParams = Record<string, number | boolean>;
+export type StyleParams = Record<string, number | boolean | string>;
+
+/** A short run of the song's own samples around a frame, for styles that draw the waveform. */
+export interface FrameSamples {
+  left: Float32Array;
+  right: Float32Array;
+  sampleRate: number;
+}
 
 export interface Frame {
   index: number;      // frame index within the exported range
@@ -98,17 +105,21 @@ export interface Frame {
   artist: string;
   cover: CanvasImageSource | null;
   params: StyleParams;
+  samples: FrameSamples | null;
 }
 
 export interface ParamSpec {
   key: string;
   label: string;
-  kind: "range" | "toggle" | "choice";
+  kind: "range" | "toggle" | "choice" | "colour";
   min?: number;
   max?: number;
   step?: number;
   choices?: number[];
-  default: number | boolean;
+  labels?: string[];  // names shown for choices, in the same order
+  swatches?: string[]; // a CSS background per choice, shown as a dot
+  showIf?: { key: string; equals: number | boolean | string }; // shown only when another setting has this value
+  default: number | boolean | string;
 }
 
 export interface Style {

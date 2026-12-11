@@ -28,7 +28,7 @@ Then open http://localhost:5179 in Chrome.
 4. **Style** — Prisma Glow: the cover's own colours fill the frame as a slowly moving field, with bokeh and light rays that answer the music, the cover floating as a card, a spectrum ridge along the bottom, and lyrics that light up word by word. Sliders for glow, motion, bokeh, rays, spectrum height and grain; switches for Prisma colours, Lemon Milk lyrics, and the cover, title and lyrics.
 5. **Export** — one format, or all three. Files download as `Title - Format.mp4`.
 
-Your work on each song saves itself in the browser and comes back when you drop the same file again. **Save project** writes a `.prisma.json` you can open later or on another machine (drop the song first).
+The creation you're working on — song, art, lyrics, settings, step and playhead — is kept in the browser (IndexedDB), so a refresh or a dropped connection picks up where you were. **Start new creation** clears it and goes back to the first step. **Save project** writes a `.prisma.json` backup you can open later (drop the song first).
 
 ## Develop
 

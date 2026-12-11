@@ -240,7 +240,7 @@ input[type="range"] { width: 100%; accent-color: #fff; }
 .drawer summary::-webkit-details-marker { display: none; }
 .drawer summary::after { content: "+"; font: 300 1.2rem system-ui; color: var(--muted); transition: transform 0.3s var(--ease); }
 .drawer[open] summary::after { transform: rotate(45deg); }
-.drawer > :not(summary) { margin-left: 1.1rem; margin-right: 1.1rem; }
+.drawer > :not(summary) { margin-left: 1.1rem; margin-right: 1.1rem; max-width: calc(100% - 2.2rem); }
 .drawer > :last-child { margin-bottom: 1.1rem; }
 .drawer .lyrics-panel { padding: 0; border: 0; background: none; backdrop-filter: none; }
 .song-meta { color: var(--muted); font-size: 0.82rem; }

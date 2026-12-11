@@ -1,6 +1,6 @@
 // Renders stills of a song to PNG in Node, for checking the look without a browser.
 // npm run stills -- <song.wav> [--preset reels|youtube|canvas] [--times 12,45,60] [--range 40,70]
-//   [--frames 0,-1] (indices, negative from the end) [--title T] [--artist A] [--cover img] [--lrc file] [--params '{"glow":1}'] [--out dir] [--sheet]
+//   [--style prism|vinyl] [--frames 0,-1] (indices, negative from the end) [--title T] [--artist A] [--cover img] [--lrc file] [--params '{"glow":1}'] [--out dir] [--sheet]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,7 +37,7 @@ const preset = getPreset((opt("preset") ?? "reels") as PresetId);
 let started = performance.now();
 const track = analyze(mono, wav.sampleRate, { fps: preset.fps });
 const analysisMs = performance.now() - started;
-const style = getStyle("prism");
+const style = getStyle(opt("style") ?? "prism");
 const lyrics = opt("lrc") ? parseLrc(readFileSync(opt("lrc")!, "utf8")) : null;
 let range = opt("range") ? (([a, b]) => ({ start: a, end: b }))(opt("range")!.split(",").map(Number)) : { start: 0, end: track.duration };
 if (preset.loop && !opt("range")) range = snapCanvasRange(track.duration * 0.4, barStarts(track.beats, 4, track.beats[0] ?? 0)) ?? { start: 0, end: 6 };

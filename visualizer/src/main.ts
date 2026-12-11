@@ -1048,6 +1048,7 @@ async function startNew(): Promise<void> {
 
 const cardCanvases: { canvas: HTMLCanvasElement; id: string }[] = [];
 const cardStart = performance.now();
+let cardTurn = 0;
 
 function buildStyleCards(): void {
   const box = $("#style-cards");
@@ -1083,7 +1084,10 @@ function renderStyleCards(): void {
   const hook = state.ranges.reels;
   const length = Math.min(12, hook.end - hook.start);
   const at = player.playing ? player.time : hook.start + (((performance.now() - cardStart) / 1000) % length);
-  for (const { canvas, id } of cardCanvases) {
+  // Cards take turns, one per frame, so a page of live previews stays smooth.
+  if (!cardCanvases.length) return;
+  cardTurn = (cardTurn + 1) % cardCanvases.length;
+  for (const { canvas, id } of [cardCanvases[cardTurn]]) {
     const style = getStyle(id);
     const p = preset("reels");
     const scene = sceneFor("reels", {

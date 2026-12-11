@@ -171,6 +171,8 @@ async function loadSong(file: Blob, name: string, resume?: Session): Promise<voi
     }
     if (resume?.cover) {
       state.cover = await createImageBitmap(resume.cover);
+      state.coverUrl ??= await coverDataUrl(state.cover);
+      coverFile = resume.cover;
       showCover();
     }
     if (!resume) await saveSession({ audio: file, audioName: name, ...(firstSong ? { cover: null } : {}) });

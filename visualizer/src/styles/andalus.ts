@@ -1,6 +1,6 @@
 import { ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, TAU, clamp, musicClock, displayFont, drawFinish, envelope, isBacking, wave, type Clock } from "./common";
+import { ARABIC, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
 import { chosenPalette, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 const LATIN = `"Hoefler Text", Baskerville, Georgia, serif`;
@@ -37,7 +37,48 @@ function strap(ctx: CanvasRenderingContext2D, gold: string | CanvasGradient, dee
 
 /* ---------- the screen of light ---------- */
 
-function drawScreen(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, env: number): void {
+/** The journey's zoom: how far in we are (whole levels plus a fraction), and where it zooms toward. */
+interface Zoom { z: number; f: number; cx: number; cy: number }
+const ZOOM_STEP = 2.6;
+
+function drawLattice(
+  ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, cx: number, cy: number, m: number, alpha: number, env: number,
+  lit: { r: number; w: number } | null,
+): void {
+  if (alpha <= 0.01) return;
+  const { width: W, height: H } = frame;
+  const S = Math.min(W, H) * 0.17 * m;
+  if (S < 6) return;
+  const drift = (clock.t * clock.speed(TAU / 90)) / TAU * S;
+  ctx.save();
+  if (lit) {
+    // Only a band around the travelling wave, drawn in bright gold.
+    ctx.beginPath();
+    ctx.arc(cx, cy, lit.r + lit.w, 0, TAU);
+    ctx.arc(cx, cy, Math.max(0, lit.r - lit.w), 0, TAU, true);
+    ctx.clip("evenodd");
+  }
+  ctx.beginPath();
+  const x0 = cx - Math.ceil(cx / S + 1) * S + (drift % S), y0 = cy - Math.ceil(cy / S + 1) * S;
+  for (let y = y0; y < H + S; y += S) for (let x = x0; x < W + S; x += S) starPath(ctx, x, y, S * 0.5, 8, 3, Math.PI / 8);
+  ctx.globalAlpha = alpha;
+  ctx.lineJoin = "miter";
+  if (lit) {
+    ctx.strokeStyle = rgba(mixRGB(pal.light, [255, 255, 255], 0.3), 0.9 * env);
+    ctx.lineWidth = Math.max(1, S * 0.03);
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = rgba(mixRGB(pal.deep, [0, 0, 0], 0.55), 0.96);
+    ctx.lineWidth = S * 0.15;
+    ctx.stroke();
+    ctx.strokeStyle = rgba(mixRGB(pal.accents[1] ?? pal.accents[0], pal.light, 0.3), 0.16 * env);
+    ctx.lineWidth = Math.max(1, S * 0.012);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawScreen(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, env: number, zoom: Zoom): void {
   const { width: W, height: H, features: f } = frame;
   const glow = Number(frame.params.glow ?? 0.7);
   ctx.fillStyle = rgba(pal.deep, 1);
@@ -50,25 +91,18 @@ function drawScreen(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   light.addColorStop(1, rgba(pal.accents[0], 0));
   ctx.fillStyle = light;
   ctx.fillRect(0, 0, W, H);
-  // The carved screen: eight-point stars on a grid, in the dark wood of the room.
-  const S = Math.min(W, H) * 0.17;
-  const drift = (clock.t * clock.speed(TAU / 90)) / TAU * S;
-  ctx.save();
-  ctx.beginPath();
-  for (let gy = -1; gy * S < H + S; gy++) {
-    for (let gx = -1; gx * S < W + S; gx++) {
-      const x = gx * S + (gy % 2 ? 0 : 0) + (drift % S), y = gy * S;
-      starPath(ctx, x, y, S * 0.5, 8, 3, Math.PI / 8);
-    }
+  // The carved screen, zooming with the journey: two scales cross-fade so the zoom never jumps.
+  for (const [k, alpha] of [[zoom.f, 1 - zoom.f], [zoom.f - 1, zoom.f]] as const) {
+    const m = Math.pow(ZOOM_STEP, k);
+    drawLattice(ctx, frame, pal, clock, zoom.cx, zoom.cy, m, alpha, env, null);
   }
-  ctx.strokeStyle = rgba(mixRGB(pal.deep, [0, 0, 0], 0.55), 0.96);
-  ctx.lineWidth = S * 0.15;
-  ctx.lineJoin = "miter";
-  ctx.stroke();
-  ctx.strokeStyle = rgba(mixRGB(pal.accents[1] ?? pal.accents[0], pal.light, 0.3), 0.16 * env);
-  ctx.lineWidth = Math.max(1, S * 0.012);
-  ctx.stroke();
-  ctx.restore();
+  // A wave of light runs outward through the screen on each beat.
+  const f2 = frame.features;
+  if (Number.isFinite(f2.sinceBeat) && f2.sinceBeat < 1.4) {
+    const age = f2.sinceBeat / 1.4;
+    const radius = Math.max(W, H) * (0.05 + 0.75 * ease(age));
+    drawLattice(ctx, frame, pal, clock, zoom.cx, zoom.cy, Math.pow(ZOOM_STEP, zoom.f), (1 - age) * 0.9 * Number(frame.params.blooms ?? 0.6), env, { r: radius, w: Math.max(W, H) * 0.06 });
+  }
   // Deepen toward the edges, as in a dim room.
   const v = ctx.createRadialGradient(W / 2, H * 0.42, Math.min(W, H) * 0.3, W / 2, H * 0.45, Math.hypot(W, H) * 0.65);
   v.addColorStop(0, "rgba(0,0,0,0)");
@@ -88,24 +122,26 @@ function goldGradient(ctx: CanvasRenderingContext2D, pal: Palette, cx: number, c
   return g;
 }
 
-function drawRosette(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, cx: number, cy: number, R: number, env: number): void {
+function drawRosette(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, cx: number, cy: number, R: number, env: number, spin = 0, halo = true): void {
   const f = frame.features;
   const motion = Number(frame.params.motion ?? 0.5);
   const gold = goldGradient(ctx, pal, cx, cy, R);
   const w = Math.max(1.2, R * 0.012);
   // Each layer turns steadily, and on the beat ticks a little in its own direction and settles, like clockwork.
   const tick = (Number.isFinite(f.sinceBeat) ? Math.exp(-f.sinceBeat / 0.3) : 0) * 0.14 * (0.4 + motion);
-  const turn = (period: number) => clock.t * clock.speed(TAU / period) * (0.3 + motion) + Math.sign(period) * tick;
+  const turn = (period: number) => clock.t * clock.speed(TAU / period) * (0.3 + motion) + Math.sign(period) * (tick + spin);
   // Each ring breathes with its own part of the spectrum, low in the middle, high at the rim.
   const breathe = (band: number) => 1 + 0.16 * f.mood[band];
   ctx.save();
   ctx.lineJoin = "round";
   // Soft halo of light behind it.
-  const halo = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.5);
-  halo.addColorStop(0, rgba(pal.light, (0.18 + 0.2 * f.energy) * env));
-  halo.addColorStop(1, rgba(pal.light, 0));
-  ctx.fillStyle = halo;
-  ctx.fillRect(cx - R * 1.5, cy - R * 1.5, R * 3, R * 3);
+  if (halo) {
+    const g = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.5);
+    g.addColorStop(0, rgba(pal.light, (0.18 + 0.2 * f.energy) * env));
+    g.addColorStop(1, rgba(pal.light, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - R * 1.5, cy - R * 1.5, R * 3, R * 3);
+  }
 
   // Rim: sixteen pointed petals.
   const rim = R * breathe(4);
@@ -138,6 +174,51 @@ function drawRosette(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, 
   ctx.globalAlpha = env;
   ctx.fill();
   ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+/**
+ * An endless zoom into nested rosettes: each level is ZOOM_STEP times the next, new ones open at
+ * the centre and the outer ones dissolve past the edges. The main level keeps its halo and sparks.
+ */
+function drawJourney(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, zoom: Zoom, R: number, env: number): void {
+  const { width: W, height: H } = frame;
+  const maxR = Math.hypot(W, H) * 0.75;
+  const base = Math.floor(zoom.z);
+  for (let k = 4; k >= -3; k--) {
+    const Rk = R * Math.pow(ZOOM_STEP, k - zoom.f);
+    if (Rk < R * 0.14 || Rk > maxR) continue;
+    const fadeIn = clamp((Rk / R - 0.14) / 0.4) ** 1.5, fadeOut = clamp((maxR - Rk) / (maxR * 0.45));
+    const a = env * fadeIn * fadeOut;
+    if (a < 0.02) continue;
+    // Each level keeps its own turn as it passes, so the zoom reads as travelling through them.
+    const level = base - k;
+    drawRosette(ctx, frame, pal, clock, zoom.cx, zoom.cy, Rk, a, (level % 2) * 0.39, k === 0);
+  }
+}
+
+/** Gold glints at the star points of the main rosette, flickering with the highs. */
+function drawSparks(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, cx: number, cy: number, R: number, env: number): void {
+  const highs = drive(frame).highs;
+  if (highs < 0.08) return;
+  const tick = Math.floor(frame.t * 9);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.fillStyle = rgba(mixRGB(pal.light, [255, 255, 255], 0.6), 1);
+  for (let i = 0; i < 24; i++) {
+    const rand = prng(i * 131 + tick * 7);
+    const flick = rand();
+    if (flick > highs * 1.3) continue;
+    const a = (i / 24) * TAU + frame.features.flow * 0.1;
+    const rr = R * (0.6 + 0.5 * rand());
+    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr, s = R * (0.02 + 0.03 * rand()) * highs;
+    ctx.globalAlpha = env * (0.5 + 0.5 * rand());
+    ctx.beginPath();
+    ctx.moveTo(x, y - s); ctx.lineTo(x + s * 0.2, y - s * 0.2); ctx.lineTo(x + s, y); ctx.lineTo(x + s * 0.2, y + s * 0.2);
+    ctx.lineTo(x, y + s); ctx.lineTo(x - s * 0.2, y + s * 0.2); ctx.lineTo(x - s, y); ctx.lineTo(x - s * 0.2, y - s * 0.2);
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -216,7 +297,8 @@ function drawLine(
   ctx.save();
   ctx.globalAlpha = alpha;
   cartouche(ctx, cx, cy, boxW, boxH);
-  ctx.fillStyle = rgba(mixRGB(pal.deep, [0, 0, 0], 0.3), 0.72);
+  // Solid enough that the journey passing behind never competes with the words.
+  ctx.fillStyle = rgba(mixRGB(pal.deep, [0, 0, 0], 0.35), 0.93);
   ctx.fill();
   ctx.strokeStyle = gold;
   ctx.lineWidth = Math.max(1.5, 2.4 * scale);
@@ -299,6 +381,7 @@ export const andalus: Style = {
     ...paletteParams(1),
     { key: "glow", label: "Light", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "motion", label: "Turning", kind: "range", min: 0, max: 1, step: 0.05, default: 0.5 },
+    { key: "zoom", label: "Journey speed", kind: "range", min: 0, max: 1, step: 0.05, default: 0.5 },
     { key: "blooms", label: "Beat blooms", kind: "range", min: 0, max: 1, step: 0.05, default: 0.6 },
     { key: "grain", label: "Grain", kind: "range", min: 0, max: 1, step: 0.05, default: 0.4 },
     { key: "showText", label: "Show title", kind: "toggle", default: true },
@@ -315,10 +398,15 @@ export const andalus: Style = {
     const cx = wide ? W * 0.3 : W / 2;
     const cy = wide ? H * 0.5 : s.y + s.h * (frame.hasLyrics ? 0.33 : 0.42);
     const grow = 0.85 + 0.15 * env.intro;
+    // How far into the journey: on the music clock, faster when the song is; a loop travels exactly two levels.
+    const speed = Number(frame.params.zoom ?? 0.5);
+    const z = frame.preset.loop ? (frame.local / frame.duration) * 2 : frame.features.flow * 0.11 * (0.3 + speed * 1.4);
+    const zoom: Zoom = { z, f: z - Math.floor(z), cx, cy };
     ctx.save();
-    drawScreen(ctx, frame, pal, clock, env.intro);
+    drawScreen(ctx, frame, pal, clock, env.intro, zoom);
     drawBlooms(ctx, frame, pal, cx, cy, R * grow, env.intro);
-    drawRosette(ctx, frame, pal, clock, cx, cy, R * grow, env.intro);
+    drawJourney(ctx, frame, pal, clock, zoom, R * grow, env.intro);
+    drawSparks(ctx, frame, pal, cx, cy, R * grow, env.intro);
     if (frame.preset.text && frame.params.showText !== false) drawTitle(ctx, frame, pal, wide ? W * 0.68 : W / 2, wide ? H * 0.3 : s.y - 30 * scale, scale, env.text);
     if (wide) drawLyrics(ctx, frame, pal, W * 0.68, H * 0.52, W * 0.42, scale, env.text);
     else drawLyrics(ctx, frame, pal, W / 2, cy + R * 1.42 + 60 * scale, W * 0.66, scale, env.text);

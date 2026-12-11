@@ -1,6 +1,6 @@
 import { ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, clamp, clockFor, displayFont, drawFinish, drive, envelope, isBacking, musicTime, type Drive, drawScale } from "./common";
+import { ARABIC, clamp, clockFor, displayFont, drawFinish, drive, envelope, isBacking, musicTime, prng, type Drive, drawScale } from "./common";
 import { chosenPalette, makeCanvas, mixRGB, paletteParams, rgba, type Palette } from "./palette";
 
 const DIDOT = `Didot, "Bodoni 72", "Hoefler Text", Georgia, serif`;
@@ -39,7 +39,10 @@ function fbm(x: number, y: number): number {
 const inks = new Map<string, { canvas: Canvas; image: ImageData; key: string }>();
 
 /** Ink in water: noise folded into itself twice (domain warping), coloured from the palette. */
-function inkField(gw: number, gh: number, time: number, warp: number, ripple: { age: number; strength: number }, pal: Palette, d: Drive): Canvas {
+/** A burst of new ink dropped on a beat: where it landed, how far it has spread, how strong it still is, its colour. */
+interface Drop { x: number; y: number; r: number; s: number; c: number }
+
+function inkField(gw: number, gh: number, time: number, warp: number, ripple: { age: number; strength: number }, pal: Palette, d: Drive, drops: Drop[], turn: number): Canvas {
   const size = `${gw}x${gh}`;
   let entry = inks.get(size);
   if (!entry) {
@@ -49,11 +52,17 @@ function inkField(gw: number, gh: number, time: number, warp: number, ripple: { 
   }
   // Thirty updates a second are plenty for something this slow; the preview reuses them between.
   const tq = Math.round(time * 30) / 30;
-  const key = `${tq}|${warp.toFixed(2)}|${ripple.age.toFixed(2)}|${d.bass.toFixed(2)}|${d.mids.toFixed(2)}|${d.highs.toFixed(2)}`;
+  const key = `${tq}|${warp.toFixed(2)}|${ripple.age.toFixed(2)}|${d.bass.toFixed(2)}|${d.mids.toFixed(2)}|${d.highs.toFixed(2)}|${turn.toFixed(3)}|${drops.map((p) => `${p.r.toFixed(3)}:${p.s.toFixed(2)}`).join(",")}`;
   if (entry.key === key) return entry.canvas;
   entry.key = key;
   const data = entry.image.data;
-  const deep = pal.deep, a0 = pal.accents[0], a1 = pal.accents[1 % pal.accents.length], a2 = pal.accents[2 % pal.accents.length], light = pal.light;
+  // The palette drifts slowly round its colours, so the ink changes hue across the song.
+  const n = pal.accents.length;
+  const hue = (tq * 0.04) % n, hi0 = Math.floor(hue), hf = hue - hi0;
+  const pick = (k: number) => mixRGB(pal.accents[(hi0 + k) % n], pal.accents[(hi0 + k + 1) % n], hf);
+  // Body, edges and folds take colours spread across the palette, so the plumes mix contrasting hues.
+  const deep = pal.deep, a0 = pick(0), a1 = pick(Math.max(1, Math.floor(n / 3))), a2 = pick(Math.max(2, Math.floor((2 * n) / 3))), light = pal.light;
+  const dropColours = drops.map((p) => mixRGB(pal.accents[p.c % n], light, 0.35));
   const aspect = gh / gw;
   const ccx = 1.5, ccy = 1.5 * aspect;
   // The music pushes and pulls the water: the low end breathes it in and out from the centre,
@@ -67,7 +76,8 @@ function inkField(gw: number, gh: number, time: number, warp: number, ripple: { 
       {
         const dx = (px - ccx) * breathe, dy = (py - ccy) * breathe;
         const dist = Math.hypot(dx, dy);
-        const ang = twist * Math.exp(-dist * 0.55) + 0.15 * tq;
+        // The whole water slowly turns with the song, and twists harder near the middle.
+        const ang = twist * Math.exp(-dist * 0.55) + turn;
         const ca = Math.cos(ang), sa = Math.sin(ang);
         px = ccx + dx * ca - dy * sa;
         py = ccy + dx * sa + dy * ca;
@@ -82,6 +92,14 @@ function inkField(gw: number, gh: number, time: number, warp: number, ripple: { 
       const rx = fbm(px + warp * qx + 1.7 + 0.1 * tq, py + warp * qy + 9.2);
       const ry = fbm(px + warp * qx + 8.3, py + warp * qy + 2.8 - 0.08 * tq);
       const v = fbm(px + warp * rx, py + warp * ry);
+      // Fresh ink from the beats, carried by the same currents as the rest.
+      let fresh = 0, fr = 0, fg = 0, fb = 0;
+      for (let k = 0; k < drops.length; k++) {
+        const p = drops[k];
+        const ddx = px + rx * 0.9 - p.x, ddy = py + ry * 0.9 - p.y;
+        const e = p.s * Math.exp(-(ddx * ddx + ddy * ddy) / (p.r * p.r));
+        if (e > 0.01) { fresh += e; fr += dropColours[k][0] * e; fg += dropColours[k][1] * e; fb += dropColours[k][2] * e; }
+      }
       // Dark water, the ink's body, its cooler edges, and bright folds where it is densest.
       const body = clamp((v - 0.32) * 2.4) ** 1.6;
       const edge = clamp(Math.hypot(qx, qy) * 0.9 - 0.35) * body;
@@ -91,6 +109,13 @@ function inkField(gw: number, gh: number, time: number, warp: number, ripple: { 
       r += (a1[0] - r) * edge * 0.6; g += (a1[1] - g) * edge * 0.6; b += (a1[2] - b) * edge * 0.6;
       r += (a2[0] - r) * fold * 0.35; g += (a2[1] - g) * fold * 0.35; b += (a2[2] - b) * fold * 0.35;
       r += (light[0] - r) * hi; g += (light[1] - g) * hi; b += (light[2] - b) * hi;
+      if (fresh > 0.01) {
+        // New ink glows as it blooms, then settles into the water.
+        const m = clamp(fresh * 1.4);
+        r += (fr / fresh - r) * m; g += (fg / fresh - g) * m; b += (fb / fresh - b) * m;
+        const glow = clamp(fresh - 0.4) * 0.6;
+        r += (light[0] - r) * glow; g += (light[1] - g) * glow; b += (light[2] - b) * glow;
+      }
       const k = (y * gw + x) * 4;
       data[k] = r; data[k + 1] = g; data[k + 2] = b; data[k + 3] = 255;
     }
@@ -111,12 +136,30 @@ function drawInk(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, env:
     ? { age: f.sinceBeat, strength: 0.16 * Number(frame.params.ripples ?? 0.6) * (0.4 + d.bass) }
     : { age: 0, strength: 0 };
   const speed = 0.35 + 0.35 * motion;
+  // Each of the last few beats drops a burst of ink that blooms outward and fades as the current takes it.
+  const aspect = H / W;
+  const drops: Drop[] = [];
+  if (f.beatIndex >= 0 && Number.isFinite(f.sinceBeat)) {
+    const interval = f.beatPhase > 0.02 ? f.sinceBeat / f.beatPhase : 0.6;
+    const amount = Number(frame.params.ripples ?? 0.6);
+    for (let k = 0; k < 4; k++) {
+      const age = f.sinceBeat + k * interval;
+      if (age > 2.6) break;
+      const rand = prng(f.beatIndex - k + 77);
+      drops.push({
+        x: 0.4 + rand() * 2.2, y: (0.4 + rand() * 2.2) * aspect,
+        r: 0.12 + 0.55 * ease(clamp(age / 2.6)),
+        s: (1 - age / 2.6) ** 1.3 * amount * (1 + 1.4 * d.bass),
+        c: f.beatIndex - k,
+      });
+    }
+  }
   const paint = (time: number, alpha: number) => {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(inkField(gw, gh, time * speed, warp, ripple, pal, scaled) as CanvasImageSource, 0, 0, W, H);
+    ctx.drawImage(inkField(gw, gh, time * speed, warp, ripple, pal, scaled, drops, time * speed * 0.12) as CanvasImageSource, 0, 0, W, H);
     ctx.restore();
   };
   ctx.fillStyle = rgba(pal.deep, 1);

@@ -114,6 +114,7 @@ export interface ParamSpec {
 export interface Style {
   id: string;
   name: string;
+  description: string;
   params: ParamSpec[];
   draw(ctx: CanvasRenderingContext2D, frame: Frame): void;
 }

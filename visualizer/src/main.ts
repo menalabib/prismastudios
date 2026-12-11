@@ -12,6 +12,7 @@ import {
 import { buildFrame, type Scene } from "./render/frame";
 import { STYLES, defaultParams, getStyle } from "./styles";
 import type { FeatureTrack, Lyrics, Preset, PresetId, Range, StyleParams } from "./types";
+import { Backdrop, applyAccents } from "./ui/backdrop";
 import { Player } from "./ui/player";
 import { autosave, coverDataUrl, download, parseProject, restore, type Project } from "./ui/project";
 import { Waveform, type WaveLine } from "./ui/waveform";
@@ -48,6 +49,11 @@ const state: State = {
   ranges: { reels: { start: 0, end: REELS_DEFAULT }, canvas: { start: 0, end: 6 } },
   bpm: 120, beatsPerBar: 4, beatOne: 0, tap: new TapSync([]), syncing: false, selected: -1, showSafe: false,
 };
+
+type Step = "song" | "cover" | "style" | "lyrics" | "studio";
+const STEPS: Step[] = ["song", "cover", "style", "lyrics", "studio"];
+let step: Step = "song";
+const reached = new Set<Step>(["song"]);
 
 const player = new Player();
 const preview = $<HTMLCanvasElement>("#preview");
@@ -111,8 +117,18 @@ function fmt(t: number, tenths = true, hundredths = false): string {
 
 async function loadSong(file: File): Promise<void> {
   try {
-    toast(`Analysing ${file.name}…`);
     player.pause();
+    updatePlayButton();
+    const firstSong = state.track === null;
+    if (step === "song") {
+      $("#processing").hidden = false;
+      $("#processing-text").textContent = `Listening to “${file.name.replace(/\.[^.]+$/, "")}”…`;
+      document.body.classList.add("processing");
+      // Let the listening animation paint before decoding takes the thread.
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+    } else {
+      toast(`Listening to ${file.name}…`);
+    }
     const hadSong = state.track !== null;
     const song = await decodeSong(await file.arrayBuffer());
     await ensureFonts();
@@ -138,17 +154,33 @@ async function loadSong(file: File): Promise<void> {
     if (saved) {
       await applyProject(saved);
       renderStyles();
-      toast("Restored your lyrics and settings for this song.");
-    } else {
-      toast(`${track.bpm ? `${track.bpm.toFixed(1)} BPM · ` : ""}${fmt(track.duration, false)} — ready.`);
     }
-    $("#song-meta").innerHTML = `<b>${escapeHtml(file.name)}</b><br>${fmt(track.duration, false)} · ${track.bpm ? `${track.bpm.toFixed(1)} BPM` : "no steady beat found"}`;
-    $("#song-meta").hidden = false;
-    $("#empty").hidden = true;
+    const summary = `${fmt(track.duration, false)}${track.bpm ? ` · ${Math.round(track.bpm)} BPM` : ""}`;
+    $("#song-meta").innerHTML = `<b>${escapeHtml(file.name)}</b><br>${summary}`;
+    $("#cover-eyebrow").textContent = `${state.title || file.name} · ${summary}`;
+    $("#dock").hidden = false;
     ($("#play") as HTMLButtonElement).disabled = false;
+    setCoverLook();
     refreshAll();
-    player.seek(rangeFor(state.preset).start);
+    player.seek(0);
+    if (step === "song") {
+      $("#processing-text").textContent = saved ? "Welcome back — picking up where you left off." : `Got it · ${summary}`;
+      await new Promise((r) => setTimeout(r, saved ? 1200 : 900));
+      $("#processing").hidden = true;
+      document.body.classList.remove("processing");
+    }
+    if (saved) {
+      reachAll();
+      go("studio");
+      if (step !== "song") toast("Welcome back — your lyrics and settings are restored.");
+    } else if (firstSong || !state.cover) {
+      go("cover");
+    } else {
+      toast(`Loaded ${file.name}. Your art and style carried over.`);
+    }
   } catch (e) {
+    $("#processing").hidden = true;
+    document.body.classList.remove("processing");
     toast(e instanceof Error ? e.message : String(e), true);
   }
 }
@@ -172,7 +204,16 @@ async function loadCover(file: Blob): Promise<void> {
     state.cover = await createImageBitmap(file);
     state.coverUrl = await coverDataUrl(state.cover);
     showCover();
+    setCoverLook();
     save();
+    if (step === "cover") {
+      $("#cover-heading").textContent = "Beautiful.";
+      $("#cover-lead").textContent = "Your art sets the colours from here on. Next, pick a style.";
+      $("#cover-next").hidden = false;
+      $("#cover-skip").hidden = true;
+    } else if (step === "song") {
+      toast("Got the art. Now drop the song.");
+    }
   } catch {
     toast("That image couldn't be read.", true);
   }
@@ -182,8 +223,15 @@ function showCover(): void {
   const img = $<HTMLImageElement>("#cover-thumb");
   img.hidden = !state.coverUrl;
   if (state.coverUrl) img.src = state.coverUrl;
-  $("#cover-hint").hidden = !!state.coverUrl;
+  $("#cover-drop").classList.toggle("filled", !!state.coverUrl);
   $("#cover-remove").hidden = !state.coverUrl;
+}
+
+/** The page takes on the art's colours, or Prisma's without art. */
+function setCoverLook(): void {
+  backdrop.setCover(state.cover);
+  applyAccents(state.cover);
+  document.body.classList.toggle("has-art", !!state.cover);
 }
 
 /* ---------- project ---------- */
@@ -266,7 +314,7 @@ function layoutScreen(): void {
 }
 
 function renderPreview(): void {
-  if (!state.track) return;
+  if (!state.track || (step !== "lyrics" && step !== "studio")) return;
   const p = preset();
   const range = rangeFor(state.preset);
   const t = player.time;
@@ -285,13 +333,14 @@ function tick(): void {
   if (state.track && player.playing) {
     const range = rangeFor(state.preset);
     const t = player.time;
-    if (!state.syncing && state.preset !== "youtube" && t >= range.end && t < range.end + 1) {
+    if (step === "studio" && !state.syncing && state.preset !== "youtube" && t >= range.end && t < range.end + 1) {
       if (state.preset === "canvas") player.play(range.start);
       else { player.pause(); player.seek(range.start); }
       updatePlayButton();
     }
   }
   renderPreview();
+  if (step === "style") renderStyleCards();
   updateTransport();
   requestAnimationFrame(tick);
 }
@@ -304,9 +353,9 @@ function updateTransport(): void {
     duration: state.track.duration,
     peaks: state.track.peaks,
     playhead: t,
-    range: state.preset === "youtube" ? null : state.ranges[state.preset],
-    bars: state.preset === "canvas" ? bars() : [],
-    lines: waveLines(),
+    range: step !== "studio" || state.preset === "youtube" ? null : state.ranges[state.preset],
+    bars: step === "studio" && state.preset === "canvas" ? bars() : [],
+    lines: step === "lyrics" || step === "studio" ? waveLines() : [],
     selected: timedRows().indexOf(state.selected),
   });
   highlightLines(t);
@@ -323,7 +372,8 @@ function togglePlay(): void {
   else {
     const range = rangeFor(state.preset);
     const t = player.time;
-    const from = state.preset !== "youtube" && (t < range.start - 0.05 || t >= range.end - 0.05) ? range.start : t;
+    const sectioned = step === "studio" && state.preset !== "youtube";
+    const from = sectioned && (t < range.start - 0.05 || t >= range.end - 0.05) ? range.start : t;
     player.play(t >= state.track.duration - 0.05 ? 0 : from, playRate());
   }
   updatePlayButton();
@@ -428,6 +478,7 @@ function renderLines(): void {
   $("#sync-start").textContent = state.syncing ? "Stop syncing" : state.selected >= 0 && anyTimed ? "Sync from this line" : anyTimed ? "Sync again" : "Tap to sync";
   $("#sync-banner").hidden = !state.syncing;
   $("#sync-next").textContent = state.syncing ? (state.tap.done ? "All lines synced ✓ — Esc to finish, ⌫ to redo the last" : rows[state.tap.index] || "(break)") : "";
+  $("#lyrics-next").textContent = anyTimed ? "Looks good — continue →" : rows.length ? "Continue without times →" : "Skip for now →";
   lastHighlight = -2;
 }
 
@@ -483,7 +534,6 @@ function startSync(): void {
   for (let k = from - 1; k >= 0; k--) if (times[k] !== null) { before = times[k]!; break; }
   state.syncing = true;
   state.selected = -1;
-  $("[data-tab=lyrics]").click();
   player.play(from > 0 ? Math.max(0, before - 0.5) : 0, playRate());
   updatePlayButton();
   renderLines();
@@ -596,8 +646,9 @@ function refreshAll(): void {
   updateRangeLabel();
   renderLines();
   void refreshExport();
-  $<HTMLInputElement>("#title").value = state.title;
-  $<HTMLInputElement>("#artist").value = state.artist;
+  document.querySelectorAll<HTMLInputElement>(".title-input").forEach((i) => { if (i !== document.activeElement) i.value = state.title; });
+  document.querySelectorAll<HTMLInputElement>(".artist-input").forEach((i) => { if (i !== document.activeElement) i.value = state.artist; });
+  $("#studio-title").textContent = state.title;
   $<HTMLInputElement>("#bpm").value = String(state.bpm);
   $<HTMLSelectElement>("#beats-per-bar").value = String(state.beatsPerBar);
   $<HTMLSelectElement>("#yt-fps").value = String(state.youtubeFps);
@@ -683,23 +734,66 @@ const isImage = (f: File) => f.type.startsWith("image/");
 
 dropZone($("#song-drop"), $<HTMLInputElement>("#song-file"), isAudio, (f) => void loadSong(f));
 dropZone($("#cover-drop"), $<HTMLInputElement>("#cover-file"), isImage, (f) => void loadCover(f));
-// A song dropped anywhere on the page loads too.
+
+// The whole page takes a dropped song or image, with a veil saying what it will do.
+let dragDepth = 0;
+const veil = $("#drop-veil");
+document.addEventListener("dragenter", (e) => {
+  if (!e.dataTransfer?.types.includes("Files")) return;
+  dragDepth++;
+  const type = e.dataTransfer.items[0]?.type ?? "";
+  $("#drop-veil-text").textContent = type.startsWith("image/") ? "Drop your album art" : type.startsWith("audio/") ? "Drop your song" : step === "cover" ? "Drop your album art" : "Drop your song";
+  veil.hidden = false;
+  requestAnimationFrame(() => veil.classList.add("on"));
+});
+document.addEventListener("dragleave", () => {
+  if (--dragDepth <= 0) { dragDepth = 0; veil.classList.remove("on"); veil.hidden = true; }
+});
 document.addEventListener("dragover", (e) => e.preventDefault());
 document.addEventListener("drop", (e) => {
   e.preventDefault();
+  dragDepth = 0;
+  veil.classList.remove("on");
+  veil.hidden = true;
   const f = e.dataTransfer?.files[0];
   if (f && isAudio(f)) void loadSong(f);
   else if (f && isImage(f)) void loadCover(f);
+  else if (f) toast(`${f.name} isn't a song or an image.`, true);
 });
 
-$("#cover-remove").addEventListener("click", () => { state.cover = null; state.coverUrl = null; showCover(); save(); });
-$<HTMLInputElement>("#title").addEventListener("input", (e) => { state.title = (e.target as HTMLInputElement).value; save(); });
-$<HTMLInputElement>("#artist").addEventListener("input", (e) => { state.artist = (e.target as HTMLInputElement).value; save(); });
-
-document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((tab) => tab.addEventListener("click", () => {
-  document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
-  document.querySelectorAll<HTMLElement>("[data-body]").forEach((b) => { b.hidden = b.dataset.body !== tab.dataset.tab; });
+$("#cover-remove").addEventListener("click", () => { state.cover = null; state.coverUrl = null; showCover(); setCoverLook(); save(); });
+$("#change-art").addEventListener("click", () => $<HTMLInputElement>("#cover-file").click());
+$("#change-song").addEventListener("click", () => $<HTMLInputElement>("#song-file").click());
+document.querySelectorAll<HTMLInputElement>(".title-input").forEach((input) => input.addEventListener("input", () => {
+  state.title = input.value;
+  refreshAll();
+  save();
 }));
+document.querySelectorAll<HTMLInputElement>(".artist-input").forEach((input) => input.addEventListener("input", () => {
+  state.artist = input.value;
+  refreshAll();
+  save();
+}));
+$("#cover-next").addEventListener("click", () => go("style"));
+$("#cover-skip").addEventListener("click", () => go("style"));
+$("#lyrics-next").addEventListener("click", () => { if (state.syncing) stopSync(); go("studio"); });
+document.querySelectorAll<HTMLButtonElement>("[data-goto]").forEach((b) => b.addEventListener("click", () => {
+  const target = b.dataset.goto as Step;
+  if (reached.has(target)) go(target);
+}));
+
+const volume = $<HTMLInputElement>("#volume");
+let lastVolume = Number(localStorage.getItem("prisma-viz:volume") ?? 0.9);
+function setVolume(v: number): void {
+  volume.value = String(v);
+  player.setVolume(v);
+  $("#vol-waves").style.opacity = v === 0 ? "0" : v < 0.5 ? "0.5" : "1";
+  volume.style.setProperty("--fill", `${v * 100}%`);
+  localStorage.setItem("prisma-viz:volume", String(v));
+}
+setVolume(lastVolume);
+volume.addEventListener("input", () => { setVolume(Number(volume.value)); if (Number(volume.value) > 0) lastVolume = Number(volume.value); });
+$("#mute").addEventListener("click", () => setVolume(Number(volume.value) > 0 ? 0 : lastVolume || 0.9));
 
 $<HTMLTextAreaElement>("#lyrics-text").addEventListener("input", onLyricsEdited);
 $("#sync-start").addEventListener("click", startSync);
@@ -791,7 +885,10 @@ $<HTMLInputElement>("#open-project").addEventListener("change", async (e) => {
     }
     await applyProject(p);
     renderStyles();
+    setCoverLook();
     refreshAll();
+    reachAll();
+    go("studio");
     toast("Project opened.");
   } catch (err) {
     toast(err instanceof Error ? err.message : String(err), true);
@@ -823,7 +920,105 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+/* ---------- steps ---------- */
+
+const backdrop = new Backdrop($<HTMLCanvasElement>("#backdrop"), () => {
+  const t = state.track;
+  if (!t || !player.playing) return null;
+  const i = Math.min(t.frameCount - 1, Math.max(0, Math.round(player.time * t.fps)));
+  return t.spectrum.subarray(i * t.bins, (i + 1) * t.bins);
+});
+
+function reachAll(): void {
+  STEPS.forEach((s) => reached.add(s));
+}
+
+/** Moves to a step: the old one drifts out, the new one rises in, and shared parts follow. */
+function go(next: Step): void {
+  if (next !== "song" && !state.track) return;
+  const prev = step;
+  step = next;
+  reached.add(next);
+  const forward = STEPS.indexOf(next) >= STEPS.indexOf(prev);
+  document.querySelectorAll<HTMLElement>(".step").forEach((el) => {
+    const isNext = el.dataset.step === next, isPrev = el.dataset.step === prev && prev !== next;
+    el.classList.toggle("active", isNext);
+    el.classList.toggle("leaving", isPrev);
+    el.classList.toggle("back", !forward);
+    if (isPrev) setTimeout(() => el.classList.remove("leaving"), 900);
+  });
+  document.body.dataset.step = next;
+  // The preview and the lyrics editor live in whichever step shows them.
+  const slot = next === "lyrics" ? "#preview-slot-lyrics" : "#preview-slot-studio";
+  $(slot).append($("#preview-wrap"));
+  $(next === "studio" ? "#lyrics-slot-studio" : "#lyrics-slot-step").append($("#lyrics-panel"));
+  if (next === "studio" && lyrics()) ($("#lyrics-drawer") as HTMLDetailsElement).open = false;
+  if (next === "style") buildStyleCards();
+  if (next !== "lyrics" && state.syncing) stopSync();
+  document.querySelectorAll<HTMLButtonElement>("[data-goto]").forEach((b) => {
+    const s = b.dataset.goto as Step;
+    b.classList.toggle("current", s === next);
+    b.classList.toggle("done", reached.has(s) && s !== next);
+    b.disabled = !reached.has(s);
+  });
+  requestAnimationFrame(layoutScreen);
+  refreshAll();
+}
+
+/* ---------- style cards ---------- */
+
+const cardCanvases: { canvas: HTMLCanvasElement; id: string }[] = [];
+const cardStart = performance.now();
+
+function buildStyleCards(): void {
+  const box = $("#style-cards");
+  cardCanvases.length = 0;
+  box.replaceChildren(...STYLES.map((style, i) => {
+    const card = document.createElement("button");
+    card.className = `style-card${style.id === state.style ? " chosen" : ""}`;
+    card.style.setProperty("--i", String(i));
+    const canvas = document.createElement("canvas");
+    canvas.width = 360;
+    canvas.height = 640;
+    cardCanvases.push({ canvas, id: style.id });
+    const text = document.createElement("span");
+    text.className = "style-card-text";
+    text.innerHTML = `<strong>${escapeHtml(style.name)}</strong><small>${escapeHtml(style.description)}</small><em>Use this style →</em>`;
+    card.append(canvas, text);
+    card.addEventListener("click", () => {
+      if (state.style !== style.id) {
+        state.style = style.id;
+        state.params = defaultParams(style);
+        renderStyles();
+        save();
+      }
+      go("lyrics");
+    });
+    return card;
+  }));
+}
+
+/** Draws each card's live preview: the song's hook, silent, looping. */
+function renderStyleCards(): void {
+  if (!state.track) return;
+  const hook = state.ranges.reels;
+  const length = Math.min(12, hook.end - hook.start);
+  const at = player.playing ? player.time : hook.start + (((performance.now() - cardStart) / 1000) % length);
+  for (const { canvas, id } of cardCanvases) {
+    const style = getStyle(id);
+    const p = preset("reels");
+    const scene = sceneFor("reels", {
+      preset: { ...p, intro: false, loop: false }, range: { start: 0, end: state.track.duration },
+      params: id === state.style ? state.params : defaultParams(style),
+    });
+    const ctx = canvas.getContext("2d")!;
+    ctx.setTransform(canvas.width / p.width, 0, 0, canvas.width / p.width, 0, 0);
+    style.draw(ctx, buildFrame(scene, Math.round(at * p.fps)));
+  }
+}
+
 new ResizeObserver(layoutScreen).observe($("#preview-wrap"));
+go("song");
 renderPresets();
 renderStyles();
 refreshAll();

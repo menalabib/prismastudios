@@ -598,6 +598,7 @@ function drawFinish(ctx: CanvasRenderingContext2D, frame: Frame, outro: number):
 export const prism: Style = {
   id: "prism",
   name: "Prisma Glow",
+  description: "Your art becomes the light: a living colour field, bokeh and rays that move with the song, and the cover floating above a glowing spectrum ridge.",
   params: [
     { key: "glow", label: "Glow", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "motion", label: "Motion", kind: "range", min: 0, max: 1, step: 0.05, default: 0.6 },

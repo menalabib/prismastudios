@@ -6,6 +6,8 @@ export class Player {
   private offset = 0;    // song time at that moment
   private rate = 1;
   private buffer: AudioBuffer | null = null;
+  private gain: GainNode | null = null;
+  private volume = 1;
   onEnded: (() => void) | null = null;
 
   setBuffer(buffer: AudioBuffer): void {
@@ -30,10 +32,15 @@ export class Player {
     this.stop();
     this.ctx ??= new AudioContext({ latencyHint: "interactive" });
     void this.ctx.resume();
+    if (!this.gain) {
+      this.gain = this.ctx.createGain();
+      this.gain.gain.value = this.volume;
+      this.gain.connect(this.ctx.destination);
+    }
     const node = this.ctx.createBufferSource();
     node.buffer = this.buffer;
     node.playbackRate.value = rate;
-    node.connect(this.ctx.destination);
+    node.connect(this.gain);
     const start = Math.max(0, Math.min(from, this.buffer.duration));
     node.start(0, start);
     node.onended = () => {
@@ -46,6 +53,12 @@ export class Player {
     this.rate = rate;
     this.offset = start;
     this.startedAt = this.ctx.currentTime;
+  }
+
+  /** Output level, 0..1, applied smoothly. */
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.gain && this.ctx) this.gain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.02);
   }
 
   /** Stops and keeps the position. */

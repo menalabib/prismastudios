@@ -25,7 +25,7 @@ export interface WaveHandlers {
   pickLine(index: number): void;
 }
 
-const LYRIC_STRIP = 30;
+const LYRIC_STRIP = 18;
 const HANDLE = 8;
 
 type Drag =
@@ -55,7 +55,8 @@ export class Waveform {
   }
 
   private get width(): number { return this.canvas.clientWidth; }
-  private get waveHeight(): number { return this.canvas.clientHeight - LYRIC_STRIP; }
+  private get strip(): number { return this.model?.lines.length ? LYRIC_STRIP : 0; }
+  private get waveHeight(): number { return this.canvas.clientHeight - this.strip; }
   private x(t: number): number { return (t / (this.model?.duration || 1)) * this.width; }
   private t(x: number): number { return Math.max(0, Math.min(this.model?.duration ?? 0, (x / this.width) * (this.model?.duration ?? 0))); }
 
@@ -188,15 +189,15 @@ export class Waveform {
 
     // Lyric blocks.
     ctx.fillStyle = "rgba(255,255,255,0.03)";
-    ctx.fillRect(0, wh, w, LYRIC_STRIP);
-    ctx.font = "11px system-ui, sans-serif";
+    ctx.fillRect(0, wh, w, this.strip);
+    ctx.font = "10px system-ui, sans-serif";
     ctx.textBaseline = "middle";
     m.lines.forEach((l, i) => {
       if (!l.text) return;
       const x0 = this.x(l.time), x1 = Math.max(x0 + 4, this.x(l.end) - 1);
       ctx.fillStyle = i === m.selected ? "#fff" : "rgba(255,255,255,0.16)";
       ctx.beginPath();
-      ctx.roundRect(x0, wh + 5, x1 - x0, LYRIC_STRIP - 10, 4);
+      ctx.roundRect(x0, wh + 3, x1 - x0, LYRIC_STRIP - 6, 3);
       ctx.fill();
       if (x1 - x0 > 24) {
         ctx.save();

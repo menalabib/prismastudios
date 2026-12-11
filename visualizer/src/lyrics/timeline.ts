@@ -35,16 +35,15 @@ export function lineAt(lyrics: Lyrics, t: number, opts?: { maxHold?: number }): 
 
   const following = lines[index + 1];
   const sungEnd = line.time + estimatedDuration(line.text);
-  let end: number;
-  if (!following) {
+  let end: number, until: number;
+  if (!following || following.time - sungEnd > maxHold) {
     end = sungEnd;
-    if (t > end + HOLD_TAIL) return null;
-  } else if (following.time - sungEnd > maxHold) {
-    end = sungEnd;
-    if (t > end + HOLD_TAIL) return null;
+    until = Math.min(end + HOLD_TAIL, following ? following.time : Infinity);
+    if (t > until) return null;
   } else {
-    end = following.time;
+    end = until = following.time;
   }
+  const handover = !!following && following.text !== "" && until === following.time;
 
   let next: string | null = null;
   for (let i = index + 1; i < lines.length; i++) {
@@ -57,5 +56,5 @@ export function lineAt(lyrics: Lyrics, t: number, opts?: { maxHold?: number }): 
   const before = lines[index - 1];
   const prev = before && before.text !== "" ? before.text : null;
   const progress = Math.min(1, Math.max(0, (t - line.time) / (end - line.time)));
-  return { index, text: line.text, prev, next, start: line.time, end, progress };
+  return { index, text: line.text, prev, next, start: line.time, end, until, handover, progress };
 }

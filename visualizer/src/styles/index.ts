@@ -8,10 +8,11 @@ import { inkStyle } from "./ink";
 import { pool } from "./pool";
 import { resonance } from "./resonance";
 import { signal } from "./signal";
+import { verse } from "./verse";
 import { vinyl } from "./vinyl";
 import { water } from "./water";
 
-export const STYLES: Style[] = [prism, vinyl, pool, dunes, water, bloom, andalus, aurora, signal, inkStyle, resonance];
+export const STYLES: Style[] = [prism, vinyl, pool, dunes, water, bloom, andalus, aurora, signal, inkStyle, resonance, verse];
 
 export function getStyle(id: string): Style {
   return STYLES.find((s) => s.id === id) ?? prism;

@@ -224,9 +224,9 @@ function pours(frame: Frame, layout: { cx: number; cy: number; maxW: number; siz
     const mask = textMask(shown, frame.width, frame.height, layout.cx, layout.cy, layout.maxW, layout.size * (backing ? 0.78 : 1));
     if (!mask.count) return null;
     const sung = Math.max(0.6, Math.min((end - start) * 0.8, shown.length * 0.07 + 0.5));
-    return { mask, start, sung, leave: follows ? Infinity : end - 0.45, share: backing ? 0.3 : 0.5 };
+    return { mask, start, sung, leave: follows ? Infinity : end - 0.6, share: backing ? 0.3 : 0.5 };
   };
-  const now = make(lyric.text, lyric.start, lyric.end, !!lyric.next);
+  const now = make(lyric.text, lyric.start, lyric.until, lyric.handover);
   const before = lyric.prev ? make(lyric.prev, lyric.start - 4, lyric.start, true) : null;
   return { now, before };
 }

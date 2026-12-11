@@ -86,7 +86,7 @@ function getGrainTile(): ReturnType<typeof makeCanvas> {
   return tile;
 }
 
-export function drawFinish(ctx: CanvasRenderingContext2D, frame: Frame, outro: number): void {
+export function drawFinish(ctx: CanvasRenderingContext2D, frame: Frame, outro: number, vignette = true): void {
   const { width: W, height: H } = frame;
   const grain = Number(frame.params.grain ?? 0.5);
   if (grain > 0) {
@@ -100,11 +100,13 @@ export function drawFinish(ctx: CanvasRenderingContext2D, frame: Frame, outro: n
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
-  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.hypot(W, H) * 0.62);
-  v.addColorStop(0, "rgba(0,0,0,0)");
-  v.addColorStop(1, "rgba(0,0,0,0.55)");
-  ctx.fillStyle = v;
-  ctx.fillRect(0, 0, W, H);
+  if (vignette) {
+    const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.hypot(W, H) * 0.62);
+    v.addColorStop(0, "rgba(0,0,0,0)");
+    v.addColorStop(1, "rgba(0,0,0,0.55)");
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+  }
   if (outro < 1) {
     ctx.fillStyle = `rgba(0,0,0,${1 - outro})`;
     ctx.fillRect(0, 0, W, H);

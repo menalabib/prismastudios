@@ -58,6 +58,8 @@ export interface ActiveLyric {
   next: string | null;
   start: number;       // seconds
   end: number;         // seconds: the next line's time, or the estimated sung end
+  until: number;       // seconds: when the line leaves the screen
+  handover: boolean;   // the next line takes its place the moment it leaves, with no gap
   progress: number;    // 0..1 across the line
 }
 

@@ -17,6 +17,13 @@ export interface FeatureTrack {
   peaks: Float32Array;         // waveform overview for the UI
   chroma: Float32Array;        // frameCount * 12: how strongly each note (C = 0) sounds, 0..1, smoothed
   chords: Chord[];             // in time order, the first at 0
+  kicks: Kick[];               // kick-drum hits, in time order
+}
+
+/** A kick-drum hit. */
+export interface Kick {
+  time: number;     // seconds
+  strength: number; // 0..1, against the song's strong kicks
 }
 
 /** A stretch of the song held on one chord. */
@@ -103,6 +110,9 @@ export interface FrameFeatures {
   echo: Float32Array;    // bins, the spectrum a moment earlier, for trails
   chroma: Float32Array;  // 12, note strengths, C = 0
   chord: ChordAt;
+  kick: number;          // 0..1: jumps on each kick drum by its strength and decays; 0 without drums
+  kickIndex: number;     // index of the last kick at or before t, -1 before the first
+  sinceKick: number;     // seconds since that kick, Infinity before the first
 }
 
 export type StyleParams = Record<string, number | boolean | string>;

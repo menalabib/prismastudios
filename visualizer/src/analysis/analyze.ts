@@ -2,6 +2,7 @@ import { BAND_COUNT, BAND_EDGES, type FeatureTrack } from "../types";
 import { estimateTempo, OnsetDetector, pickOnsets, trackBeats } from "./beats";
 import { hann, RealFFT } from "./fft";
 import { analyzeHarmony } from "./harmony";
+import { detectKicks } from "./kicks";
 import { attackRelease } from "./smooth";
 
 export const FFT_SIZE = 2048;
@@ -149,6 +150,13 @@ function computePeaks(samples: Float32Array): Float32Array {
   return peaks;
 }
 
+/** The lowest band's power per hop. */
+function lowPower(hopBands: Float32Array, hops: number): Float32Array {
+  const out = new Float32Array(hops);
+  for (let h = 0; h < hops; h++) out[h] = hopBands[h * BAND_COUNT];
+  return out;
+}
+
 /** Analyses mono samples into per-video-frame features, onsets, beats and tempo. */
 export function analyze(samples: Float32Array, sampleRate: number, opts: AnalyzeOptions): FeatureTrack {
   const fps = opts.fps;
@@ -287,5 +295,6 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
     peaks: computePeaks(samples),
     chroma: harmony.chroma,
     chords: harmony.chords,
+    kicks: detectKicks(lowPower(hopBands, hops), hopSec),
   };
 }

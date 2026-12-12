@@ -113,6 +113,21 @@ function chordAt(track: FeatureTrack, t: number): ChordAt {
   return { index: found, root: c.root, minor: c.minor, since: t - c.time, level: c.level };
 }
 
+const KICK_DECAY = 0.2; // seconds for a kick's envelope to fall to 1/e
+
+function kickAt(track: FeatureTrack, t: number): { kick: number; kickIndex: number; sinceKick: number } {
+  const kicks = track.kicks;
+  let lo = 0, hi = kicks.length - 1, found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (kicks[mid].time <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (found < 0) return { kick: 0, kickIndex: -1, sinceKick: Infinity };
+  let kick = 0;
+  for (let k = found; k >= 0 && t - kicks[k].time < KICK_DECAY * 5; k--) kick = Math.max(kick, kicks[k].strength * Math.exp(-(t - kicks[k].time) / KICK_DECAY));
+  return { kick, kickIndex: found, sinceKick: t - kicks[found].time };
+}
+
 /** Features at song time t, interpolated between analysis frames. */
 export function featuresAt(track: FeatureTrack, beats: number[], t: number): FrameFeatures {
   const pos = clamp(t * track.fps, 0, track.frameCount - 1);
@@ -130,6 +145,7 @@ export function featuresAt(track: FeatureTrack, beats: number[], t: number): Fra
     echo: spectrumAtPos(track, pos - ECHO_DELAY * track.fps),
     chroma: chromaAt(track, pos),
     chord: chordAt(track, t),
+    ...kickAt(track, t),
     ...pulseAt(beats, t),
   };
 }
@@ -159,6 +175,9 @@ function blend(a: FrameFeatures, b: FrameFeatures, w: number): FrameFeatures {
     sinceBeat: w < 0.5 ? a.sinceBeat : b.sinceBeat,
     chroma: w < 0.5 ? a.chroma : b.chroma,
     chord: w < 0.5 ? a.chord : b.chord,
+    kick: lerp(a.kick, b.kick),
+    kickIndex: w < 0.5 ? a.kickIndex : b.kickIndex,
+    sinceKick: w < 0.5 ? a.sinceKick : b.sinceKick,
   };
 }
 

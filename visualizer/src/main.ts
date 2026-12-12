@@ -24,6 +24,8 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySe
 
 // The brand files live in the site's assets, outside this app's folder, so they come in through the bundler.
 $<HTMLImageElement>(".brand img").src = logoUrl;
+// The logo leads back to the main site; under the dev server the app sits at the root, so it points to the live one.
+if (import.meta.env.DEV) $<HTMLAnchorElement>(".brand").href = "https://prismastudios.ca/";
 document.querySelector<HTMLLinkElement>("link[rel=icon]")!.href = faviconUrl;
 
 const REELS_DEFAULT = 30;

@@ -1,6 +1,6 @@
 import { ease } from "../brand";
 import type { ActiveLyric, FeatureTrack, Frame, Style } from "../types";
-import { ARABIC, LYRIC_FONT, TAU, clamp, clockFor, displayFont, drawFinish, drawScale, drive, envelope, isBacking, prng } from "./common";
+import { ARABIC, LYRIC_FONT, TAU, clamp, clockFor, displayFont, drawFinish, drawScale, drive, envelope, isBacking, musicClock, prng } from "./common";
 import { chosenPalette, makeCanvas, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 // Chladni figures: sand on a vibrating plate gathers on the lines that stay still, and every
@@ -11,7 +11,8 @@ const MAX_GRAINS = 40000;
 const BASE_GRAINS = 30000;     // at full size and density 1
 const TRANSITION = 1.1;        // seconds for the sand to settle into a new figure
 const SPREAD = 0.45;           // seconds the settling travels from the middle to the corners
-const LONG_HOLD = 16;          // beats a chord may hold before the plate is shaken anew
+const LONG_HOLD = 8;           // beats a chord may hold before the plate is shaken anew
+const MORPHS = 7;              // settled sets computed across each figure's morph
 const NEWTON_STEPS = 7;
 const MASK_CELL = 3;          // frame pixels per pixel of a lyric's letter mask
 const ARABIC_SAND = `"Noto Kufi Arabic", "Geeza Pro", sans-serif`;
@@ -20,13 +21,17 @@ type Canvas = ReturnType<typeof makeCanvas>;
 
 /* ---------- the figures ---------- */
 
-/** A plate mode: f = cos(nπu)cos(mπv) − s·cos(mπu)cos(nπv); sand gathers where f = 0. */
-interface Mode { n: number; m: number; s: number }
+/**
+ * A plate mode: f = cos(nπu)cos(mπv) + c·cos(mπu)cos(nπv); sand gathers where f = 0.
+ * As c runs from −1 to 1 the figure morphs through the family, as a real plate's does
+ * when the pitch sweeps between two of its resonances.
+ */
+interface Mode { n: number; m: number }
 
 const MODES: Mode[] = (() => {
   const out: Mode[] = [];
-  for (let n = 1; n <= 9; n++) for (let m = n + 1; m <= 10; m++) for (const s of [1, -1]) out.push({ n, m, s });
-  return out.sort((a, b) => a.n + a.m - (b.n + b.m) || a.n - b.n || b.s - a.s);
+  for (let n = 1; n <= 9; n++) for (let m = n + 1; m <= 10; m++) out.push({ n, m });
+  return out.sort((a, b) => a.n + a.m - (b.n + b.m) || a.n - b.n);
 })();
 
 /** The modes from simple to intricate, in three tiers. */
@@ -36,8 +41,11 @@ function tier(k: number): Mode[] {
 }
 const TIERS = [tier(0), tier(1), tier(2)];
 
-/** When the plate takes each figure: on every chord change, and anew in a long-held chord every few bars. */
-interface Event { time: number; mode: Mode }
+/**
+ * When the plate takes each figure: on every chord change, and anew in a long-held chord
+ * every couple of bars. Each has its own resting point in the morph, which the music moves it around.
+ */
+interface Event { time: number; mode: Mode; bias: number }
 
 const events = new WeakMap<FeatureTrack, Map<string, Event[]>>();
 
@@ -55,11 +63,13 @@ function figureEvents(track: FeatureTrack, beats: number[], complexity: number):
     // Quiet chords take simple figures, loud ones intricate; the setting shifts the whole song.
     const t = Math.round(clamp(c.level * 2.6 - 0.45 + (complexity - 0.5) * 2, 0, 2));
     const list = TIERS[t];
-    let j = (c.root * 5 + (c.minor ? 7 : 0)) % list.length;
+    const j = (c.root * 5 + (c.minor ? 7 : 0)) % list.length;
     for (let time = c.time, step = 0; time < end - 0.5; step++) {
+      // The next figure must look clearly different from the last.
       let mode = list[(j + step * 3) % list.length];
-      if (mode === last) mode = list[(j + step * 3 + 1) % list.length];
-      out.push({ time, mode });
+      for (let k = 1; k < list.length && last && Math.abs(mode.n - last.n) + Math.abs(mode.m - last.m) < 2; k++) mode = list[(j + step * 3 + k) % list.length];
+      const r = prng(out.length * 977 + 31);
+      out.push({ time, mode, bias: (r() < 0.5 ? -1 : 1) * (0.5 + 0.45 * r()) });
       last = mode;
       // Hold until the next chord, or for LONG_HOLD beats, landing on a beat.
       const next = time + LONG_HOLD * beat;
@@ -67,7 +77,7 @@ function figureEvents(track: FeatureTrack, beats: number[], complexity: number):
       time = landed;
     }
   });
-  if (!out.length) out.push({ time: 0, mode: TIERS[0][0] });
+  if (!out.length) out.push({ time: 0, mode: TIERS[0][0], bias: 0.8 });
   byKey.set(key, out);
   return out;
 }
@@ -115,13 +125,18 @@ interface Settled { x: Float32Array; y: Float32Array; loose: Uint8Array }
 
 const settledCache = new Map<string, Settled>();
 
-function settle(mode: Mode, aspect: number): Settled {
-  const key = `${mode.n},${mode.m},${mode.s},${aspect.toFixed(3)}`;
+/** The morph value of each settled set: −1 to 1 in MORPHS steps. */
+function morphAt(k: number): number {
+  return -1 + (2 * k) / (MORPHS - 1);
+}
+
+function settle(mode: Mode, c: number, aspect: number): Settled {
+  const key = `${mode.n},${mode.m},${c.toFixed(3)},${aspect.toFixed(3)}`;
   const hit = settledCache.get(key);
   if (hit) return hit;
   const g = grains();
   const x = new Float32Array(MAX_GRAINS), y = new Float32Array(MAX_GRAINS), loose = new Uint8Array(MAX_GRAINS);
-  const { n, m, s } = mode;
+  const { n, m } = mode;
   const pn = Math.PI * n, pm = Math.PI * m;
   // The plate is a square of the frame's short side; it carries on past it to fill the frame.
   const w = aspect >= 1 ? aspect : 1, h = aspect >= 1 ? 1 : 1 / aspect;
@@ -131,9 +146,9 @@ function settle(mode: Mode, aspect: number): Settled {
     for (let k = 0; k < NEWTON_STEPS; k++) {
       const cnu = Math.cos(pn * u), snu = Math.sin(pn * u), cmu = Math.cos(pm * u), smu = Math.sin(pm * u);
       const cnv = Math.cos(pn * v), snv = Math.sin(pn * v), cmv = Math.cos(pm * v), smv = Math.sin(pm * v);
-      f = cnu * cmv - s * cmu * cnv;
-      gu = -pn * snu * cmv + s * pm * smu * cnv;
-      gv = -pm * cnu * smv + s * pn * cmu * snv;
+      f = cnu * cmv + c * cmu * cnv;
+      gu = -pn * snu * cmv - c * pm * smu * cnv;
+      gv = -pm * cnu * smv - c * pn * cmu * snv;
       const g2 = gu * gu + gv * gv + 1e-6;
       let du = (f * gu) / g2, dv = (f * gv) / g2;
       const step = Math.hypot(du, dv), cap = 0.04;
@@ -147,8 +162,17 @@ function settle(mode: Mode, aspect: number): Settled {
   }
   const out = { x, y, loose };
   settledCache.set(key, out);
-  if (settledCache.size > 48) settledCache.delete(settledCache.keys().next().value!);
+  if (settledCache.size > 96) settledCache.delete(settledCache.keys().next().value!);
   return out;
+}
+
+/** A figure part-way through its morph: the two nearest settled sets and the share between them. */
+interface Shape { a: Settled; b: Settled; f: number }
+
+function shapeOf(mode: Mode, c: number, aspect: number): Shape {
+  const k = ((clamp(c, -1, 1) + 1) / 2) * (MORPHS - 1);
+  const k0 = Math.min(MORPHS - 2, Math.floor(k));
+  return { a: settle(mode, morphAt(k0), aspect), b: settle(mode, morphAt(k0 + 1), aspect), f: k - k0 };
 }
 
 /* ---------- lyrics in sand ---------- */
@@ -300,19 +324,25 @@ function drawPlate(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, en
 
   // Which figure the plate is in, and the one it is leaving.
   const list = figureEvents(frame.track, frame.beats, Number(frame.params.complexity ?? 0.5));
-  let cur: Settled, prev: Settled | null, since: number;
+  const clock = clockFor(frame);
+  const music = musicClock(frame);
+  // The music moves each figure through its morph: slowly on its own, and toward the low end or the top as they lead.
+  const morph = (e: Event) => clamp(e.bias + 0.4 * Math.sin(music.t * music.speed(TAU / 17)) + 0.7 * (d.bass - d.highs) * motion, -1, 1);
+  let cur: Shape, prev: Shape | null, since: number;
   if (loop) {
     // A loop shakes once into the next figure and back, ending as it began.
     const e = eventAt(list, frame.range.start);
-    const a = settle(list[e].mode, aspect), b = settle(list[(e + 1) % list.length].mode === list[e].mode ? MODES[(MODES.indexOf(list[e].mode) + 3) % MODES.length] : list[(e + 1) % list.length].mode, aspect);
+    const ea = list[e];
+    const next = list.slice(e + 1).find((x) => x.mode !== ea.mode) ?? { ...ea, mode: MODES[(MODES.indexOf(ea.mode) + 5) % MODES.length] };
+    const a = shapeOf(ea.mode, morph(ea), aspect), b = shapeOf(next.mode, morph(next), aspect);
     const t1 = frame.duration * 0.22, t2 = frame.duration * 0.62;
     if (frame.local < t2) { cur = b; prev = a; since = frame.local - t1; } else { cur = a; prev = b; since = frame.local - t2; }
     if (since < 0) { cur = a; prev = null; since = 99; }
   } else {
     const e = eventAt(list, frame.t);
-    cur = settle(list[e].mode, aspect);
+    cur = shapeOf(list[e].mode, morph(list[e]), aspect);
     since = frame.t - list[e].time;
-    prev = e > 0 ? settle(list[e - 1].mode, aspect) : null;
+    prev = e > 0 && since < TRANSITION + SPREAD ? shapeOf(list[e - 1].mode, morph(list[e - 1]), aspect) : null;
     // The section starts with sand scattered over the plate, settling as the music comes in.
     if (frame.preset.intro && frame.local < since) { prev = null; since = frame.local; }
   }
@@ -320,9 +350,9 @@ function drawPlate(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, en
   const scatterIn = intro ? 1 - clamp(frame.local / 2.4) : 0;
   const scatterOut = intro ? clamp((frame.local - (frame.duration - 2.2)) / 2.2) : 0;
 
-  const clock = clockFor(frame);
   const shake = unit * (0.0009 + 0.0055 * d.bass * motion + 0.003 * f.level * motion);
-  const hop = 1 + 0.012 * d.hit * motion;
+  // Each kick drum makes the sand hop; without drums the plate only buzzes.
+  const hop = 1 + 0.016 * f.kick * motion;
   const layout = lyricLayout(frame);
   const { now, before } = pours(frame, layout);
   const s = scale;
@@ -330,21 +360,23 @@ function drawPlate(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, en
   for (let i = 0; i < count; i++) {
     const bx = ox + ((g.bx[i] - 0.5) * (aspect >= 1 ? aspect : 1) + 0.5) * unit;
     const by = oy + ((g.by[i] - 0.5) * (aspect >= 1 ? 1 : 1 / aspect) + 0.5) * unit;
-    let x = ox + cur.x[i] * unit, y = oy + cur.y[i] * unit;
-    let loose = cur.loose[i];
+    const ca = cur.a, cb = cur.b, cf = cur.f;
+    let x = ox + (ca.x[i] + (cb.x[i] - ca.x[i]) * cf) * unit, y = oy + (ca.y[i] + (cb.y[i] - ca.y[i]) * cf) * unit;
+    let loose = cf < 0.5 ? ca.loose[i] : cb.loose[i];
     let fly = 0;
     if (prev) {
       const dist = Math.hypot(x - W / 2, y - H / 2) / (unit * 0.75);
       const p = settling(since, dist);
       if (p < 1) {
-        const px = ox + prev.x[i] * unit, py = oy + prev.y[i] * unit;
+        const pa = prev.a, pb = prev.b, pf = prev.f;
+        const px = ox + (pa.x[i] + (pb.x[i] - pa.x[i]) * pf) * unit, py = oy + (pa.y[i] + (pb.y[i] - pa.y[i]) * pf) * unit;
         const e = skid(p);
         // Thrown off the old line, the grain arcs across before it lands.
         const arc = Math.sin(Math.PI * clamp(p)) * unit * 0.035 * (0.6 + d.bass);
         x = px + (x - px) * e + Math.cos(g.ang[i]) * arc;
         y = py + (y - py) * e + Math.sin(g.ang[i]) * arc;
         fly = Math.sin(Math.PI * clamp(p));
-        if (p < 0.5) loose = prev.loose[i];
+        if (p < 0.5) loose = pf < 0.5 ? pa.loose[i] : pb.loose[i];
       }
     }
     const scatter = Math.max(scatterIn, scatterOut);
@@ -415,7 +447,7 @@ function drawPlate(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, en
   ctx.drawImage(buf.canvas as CanvasImageSource, 0, 0, W, H);
   // Dense sand and flying grains bloom a little: a cheap glow from a quarter-size copy.
   ctx.globalCompositeOperation = "lighter";
-  ctx.globalAlpha = 0.22 + 0.22 * d.hit * motion;
+  ctx.globalAlpha = 0.22 + 0.3 * f.kick * motion;
   ctx.drawImage(buf.glow as CanvasImageSource, 0, 0, W, H);
   ctx.restore();
 }
@@ -513,7 +545,7 @@ function drawPlainLyric(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palett
 export const resonance: Style = {
   id: "resonance",
   name: "Resonance",
-  description: "Sand on a vibrating plate, shaken into a new Chladni figure by every chord of the song, buzzing with the bass. Lyrics are poured in sand as they're sung.",
+  description: "Sand on a vibrating plate, shaken into a new Chladni figure by every chord and morphing with the music, buzzing with the bass and hopping on each kick drum. Lyrics are poured in sand as they're sung.",
   usesArt: false,
   params: [
     ...paletteParams(GOLD),

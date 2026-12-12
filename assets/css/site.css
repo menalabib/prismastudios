@@ -410,3 +410,11 @@ dialog.artist-dialog::backdrop { background: rgba(0, 0, 0, 0.72); backdrop-filte
 ::view-transition-new(root) { animation: vt-in 0.5s var(--ease) both; }
 @keyframes vt-out { to { opacity: 0; transform: translateY(-10px); } }
 @keyframes vt-in { from { opacity: 0; transform: translateY(14px); } }
+
+/* The visualizer invitation: a pill ringed in the brand spectrum. */
+.viz-cta { display: inline-flex; align-items: center; gap: 0.8rem; margin-top: 2.2rem; padding: 0.95rem 1.5rem; border: 1.5px solid transparent; border-radius: 999px; background: linear-gradient(rgba(6, 5, 10, 0.94), rgba(6, 5, 10, 0.94)) padding-box, var(--spectrum) border-box; font-family: var(--display); font-size: 0.8rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--fg); text-decoration: none; transition: box-shadow 0.4s var(--ease); }
+.viz-cta i { font-style: normal; transition: transform 0.4s var(--ease); }
+.viz-cta:hover, .viz-cta:focus-visible { box-shadow: 0 0 2.2rem rgba(106, 44, 240, 0.45); }
+.viz-cta:hover i, .viz-cta:focus-visible i { transform: translateX(4px); }
+.foot-cta { padding: 3.5rem 0 0.5rem; }
+.foot-cta .viz-cta { margin-top: 0; }

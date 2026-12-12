@@ -1,10 +1,60 @@
 import { ease } from "../brand";
-import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, wave, type Clock } from "./common";
+import type { ActiveLyric, FeatureTrack, Frame, Style } from "../types";
+import { ARABIC, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, recentKicks, spring, wave, type Clock } from "./common";
 import { chosenPalette, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 const LATIN = `"Hoefler Text", Baskerville, Georgia, serif`;
 const NASKH = `"Geeza Pro", "Noto Kufi Arabic", serif`;
+
+/* ---------- the drums ---------- */
+
+const KICK_SETTLE = 0.16; // seconds a kick's step takes to land
+
+const sums = new WeakMap<FeatureTrack, Float32Array>();
+
+/** Running total of kick strengths, so a frame can find how far every kick so far has carried it. */
+function kickSums(track: FeatureTrack): Float32Array {
+  let out = sums.get(track);
+  if (!out) {
+    out = new Float32Array(track.kicks.length + 1);
+    track.kicks.forEach((k, i) => { out![i + 1] = out![i] + k.strength; });
+    sums.set(track, out);
+  }
+  return out;
+}
+
+/**
+ * How far the kick drums have moved things by this frame: steps that each land quickly and
+ * stay (a count, and the same weighted by strength), plus the spring of the last few as they settle.
+ * In a loop, only the loop's own kicks count, as shares of the loop's total so it ends where it began.
+ */
+interface Travel { count: number; weighted: number; bounce: number; total: number; kicks: number }
+
+function kickTravel(frame: Frame): Travel {
+  const recent = recentKicks(frame, 1.2);
+  let bounce = 0;
+  for (const k of recent) bounce += k.strength * spring(k.age, 2.2, 0.22);
+  const land = (age: number) => 1 - Math.exp(-age / KICK_SETTLE * 3);
+  if (frame.preset.loop) {
+    const { start, end } = frame.range;
+    let count = 0, weighted = 0, total = 0, kicks = 0;
+    for (const k of frame.track.kicks) {
+      if (k.time < start || k.time >= end) continue;
+      total += k.strength;
+      kicks++;
+      const age = frame.local - (k.time - start);
+      if (age < 0) continue;
+      count += land(age);
+      weighted += k.strength * land(age);
+    }
+    return { count, weighted, bounce, total, kicks };
+  }
+  const i = frame.features.kickIndex;
+  const all = kickSums(frame.track);
+  let count = i + 1, weighted = all[i + 1];
+  for (const k of recent) { count -= 1 - land(k.age); weighted -= k.strength * (1 - land(k.age)); }
+  return { count, weighted, bounce, total: all[all.length - 1], kicks: frame.track.kicks.length };
+}
 
 /* ---------- geometry ---------- */
 
@@ -86,8 +136,11 @@ function drawScreen(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   // Light behind the lattice, swaying a little and brighter as the song builds.
   const lx = W * (0.5 + 0.12 * wave(clock, 23)), ly = H * (0.36 + 0.05 * wave(clock, 31, 1.4));
   const light = ctx.createRadialGradient(lx, ly, 0, lx, ly, Math.max(W, H) * 0.75);
-  light.addColorStop(0, rgba(mixRGB(pal.light, pal.accents[0], 0.25), (0.62 + 0.3 * f.energy) * glow * env));
-  light.addColorStop(0.45, rgba(pal.accents[0], (0.3 + 0.15 * f.energy) * glow * env));
+  // The sustained low end brightens the light, and each kick flares it.
+  const d = drive(frame);
+  const bright = 0.55 + 0.25 * f.energy + 0.3 * d.bass + 0.35 * f.kick;
+  light.addColorStop(0, rgba(mixRGB(pal.light, pal.accents[0], 0.25), bright * glow * env));
+  light.addColorStop(0.45, rgba(pal.accents[0], (0.27 + 0.12 * f.energy + 0.12 * d.bass + 0.15 * f.kick) * glow * env));
   light.addColorStop(1, rgba(pal.accents[0], 0));
   ctx.fillStyle = light;
   ctx.fillRect(0, 0, W, H);
@@ -96,12 +149,9 @@ function drawScreen(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
     const m = Math.pow(ZOOM_STEP, k);
     drawLattice(ctx, frame, pal, clock, zoom.cx, zoom.cy, m, alpha, env, null);
   }
-  // A wave of light runs outward through the screen on each beat.
-  const f2 = frame.features;
-  if (Number.isFinite(f2.sinceBeat) && f2.sinceBeat < 1.4) {
-    const age = f2.sinceBeat / 1.4;
-    const radius = Math.max(W, H) * (0.05 + 0.75 * ease(age));
-    drawLattice(ctx, frame, pal, clock, zoom.cx, zoom.cy, Math.pow(ZOOM_STEP, zoom.f), (1 - age) * 0.9 * Number(frame.params.blooms ?? 0.6), env, { r: radius, w: Math.max(W, H) * 0.06 });
+  // On each kick the carved screen catches the light: its gold edges flare and fade.
+  if (f.kick > 0.03) {
+    drawLattice(ctx, frame, pal, clock, zoom.cx, zoom.cy, Math.pow(ZOOM_STEP, zoom.f), f.kick * 0.55 * Number(frame.params.blooms ?? 0.6), env, { r: 0, w: Math.max(W, H) * 2 });
   }
   // Deepen toward the edges, as in a dim room.
   const v = ctx.createRadialGradient(W / 2, H * 0.42, Math.min(W, H) * 0.3, W / 2, H * 0.45, Math.hypot(W, H) * 0.65);
@@ -122,14 +172,18 @@ function goldGradient(ctx: CanvasRenderingContext2D, pal: Palette, cx: number, c
   return g;
 }
 
-function drawRosette(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, cx: number, cy: number, R: number, env: number, spin = 0, halo = true): void {
+function drawRosette(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, travel: Travel, cx: number, cy: number, R: number, env: number, spin = 0, halo = true): void {
   const f = frame.features;
   const motion = Number(frame.params.motion ?? 0.5);
   const gold = goldGradient(ctx, pal, cx, cy, R);
   const w = Math.max(1.2, R * 0.012);
-  // Each layer turns steadily, and on the beat ticks a little in its own direction and settles, like clockwork.
-  const tick = (Number.isFinite(f.sinceBeat) ? Math.exp(-f.sinceBeat / 0.3) : 0) * 0.14 * (0.4 + motion);
-  const turn = (period: number) => clock.t * clock.speed(TAU / period) * (0.3 + motion) + Math.sign(period) * (tick + spin);
+  // Each ring drifts slowly, and on every kick clicks round a notch in its own direction and
+  // settles, neighbours turning against each other like the plates of an astrolabe.
+  let notch = (TAU / 32) * (0.4 + motion * 1.2);
+  // In a loop, all its clicks together turn each ring by whole steps of its eightfold symmetry, so it ends as it began.
+  if (frame.preset.loop && travel.kicks > 0) notch = ((TAU / 8) * Math.max(1, Math.round((travel.kicks * notch) / (TAU / 8)))) / travel.kicks;
+  const click = travel.count * notch + travel.bounce * notch * 0.35;
+  const turn = (period: number) => clock.t * clock.speed(TAU / period) * (0.15 + motion * 0.5) + Math.sign(period) * (click + spin);
   // Each ring breathes with its own part of the spectrum, low in the middle, high at the rim.
   const breathe = (band: number) => 1 + 0.16 * f.mood[band];
   ctx.save();
@@ -181,7 +235,7 @@ function drawRosette(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, 
  * An endless zoom into nested rosettes: each level is ZOOM_STEP times the next, new ones open at
  * the centre and the outer ones dissolve past the edges. The main level keeps its halo and sparks.
  */
-function drawJourney(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, zoom: Zoom, R: number, env: number): void {
+function drawJourney(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, clock: Clock, travel: Travel, zoom: Zoom, R: number, env: number): void {
   const { width: W, height: H } = frame;
   const maxR = Math.hypot(W, H) * 0.75;
   const base = Math.floor(zoom.z);
@@ -193,7 +247,7 @@ function drawJourney(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, 
     if (a < 0.02) continue;
     // Each level keeps its own turn as it passes, so the zoom reads as travelling through them.
     const level = base - k;
-    drawRosette(ctx, frame, pal, clock, zoom.cx, zoom.cy, Rk, a, (level % 2) * 0.39, k === 0);
+    drawRosette(ctx, frame, pal, clock, travel, zoom.cx, zoom.cy, Rk, a, (level % 2) * 0.39, k === 0);
   }
 }
 
@@ -222,23 +276,19 @@ function drawSparks(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   ctx.restore();
 }
 
-/** Small stars bloom outward from the rosette on each of the last few beats. */
-function drawBlooms(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, cx: number, cy: number, R: number, env: number): void {
-  const f = frame.features;
+/** Small stars bloom outward from the rosette on each of the last few kicks. */
+function drawBlooms(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, cx: number, cy: number, R: number, env: number, count: number): void {
   const amount = Number(frame.params.blooms ?? 0.6);
-  if (amount <= 0 || f.beatIndex < 0 || !Number.isFinite(f.sinceBeat)) return;
-  const interval = f.beatPhase > 0.02 ? f.sinceBeat / f.beatPhase : 0.6;
+  if (amount <= 0) return;
+  const life = 1.8;
   const gold = goldGradient(ctx, pal, cx, cy, R * 1.8);
   ctx.save();
-  for (let k = 0; k < 3; k++) {
-    const age = f.sinceBeat + k * interval;
-    const life = 1.8;
-    if (age > life) break;
-    const p = age / life;
+  recentKicks(frame, life).slice(0, 3).forEach((k, j) => {
+    const p = k.age / life;
     const r = R * (1.08 + 0.55 * ease(p));
     const n = 8;
-    const rot = (f.beatIndex - k) * 0.4;
-    ctx.globalAlpha = (1 - p) * amount * env * (0.4 + 0.6 * f.mood[0]);
+    const rot = Math.round(count - j) * 0.4;
+    ctx.globalAlpha = (1 - p) * amount * env * (0.35 + 0.65 * k.strength);
     ctx.fillStyle = gold;
     for (let i = 0; i < n; i++) {
       const a = rot + (i / n) * TAU;
@@ -246,7 +296,7 @@ function drawBlooms(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
       starPath(ctx, cx + Math.cos(a) * r, cy + Math.sin(a) * r, R * 0.05 * (1 - p * 0.4), 8, 3, a);
       ctx.fill();
     }
-  }
+  });
   ctx.restore();
 }
 
@@ -375,14 +425,14 @@ function drawTitle(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, x:
 export const andalus: Style = {
   id: "andalus",
   name: "Andalus",
-  description: "Gold arabesque that unfolds with the music: a turning rosette, light through a carved screen, stars blooming on the beat, and lyrics drawn in a gilded frame.",
+  description: "A journey through gold arabesque: each kick drum carries you deeper and clicks the rosette's rings round like an astrolabe, light through a carved screen swells with the bass, and lyrics are drawn in a gilded frame.",
   usesArt: false,
   params: [
     ...paletteParams(1),
     { key: "glow", label: "Light", kind: "range", min: 0, max: 1, step: 0.05, default: 0.7 },
     { key: "motion", label: "Turning", kind: "range", min: 0, max: 1, step: 0.05, default: 0.5 },
     { key: "zoom", label: "Journey speed", kind: "range", min: 0, max: 1, step: 0.05, default: 0.5 },
-    { key: "blooms", label: "Beat blooms", kind: "range", min: 0, max: 1, step: 0.05, default: 0.6 },
+    { key: "blooms", label: "Kick blooms", kind: "range", min: 0, max: 1, step: 0.05, default: 0.6 },
     { key: "grain", label: "Grain", kind: "range", min: 0, max: 1, step: 0.05, default: 0.4 },
     { key: "showText", label: "Show title", kind: "toggle", default: true },
     { key: "showLyrics", label: "Show lyrics", kind: "toggle", default: true },
@@ -399,13 +449,19 @@ export const andalus: Style = {
     const cy = wide ? H * 0.5 : s.y + s.h * (frame.hasLyrics ? 0.33 : 0.42);
     const grow = 0.85 + 0.15 * env.intro;
     // How far into the journey: on the music clock, faster when the song is; a loop travels exactly two levels.
+    // The journey drifts on the music clock, and each kick carries it a step deeper with a little spring;
+    // a loop travels exactly two levels.
     const speed = Number(frame.params.zoom ?? 0.5);
-    const z = frame.preset.loop ? (frame.local / frame.duration) * 2 : frame.features.flow * 0.11 * (0.3 + speed * 1.4);
+    const travel = kickTravel(frame);
+    const step = 0.07 * (0.3 + speed * 1.4);
+    const z = frame.preset.loop
+      ? travel.total > 0 ? 2 * (0.4 * (frame.local / frame.duration) + 0.6 * (travel.weighted / travel.total)) + 0.012 * travel.bounce : (frame.local / frame.duration) * 2
+      : frame.features.flow * 0.04 * (0.3 + speed * 1.4) + travel.weighted * step + 0.03 * travel.bounce * (0.3 + speed);
     const zoom: Zoom = { z, f: z - Math.floor(z), cx, cy };
     ctx.save();
     drawScreen(ctx, frame, pal, clock, env.intro, zoom);
-    drawBlooms(ctx, frame, pal, cx, cy, R * grow, env.intro);
-    drawJourney(ctx, frame, pal, clock, zoom, R * grow, env.intro);
+    drawBlooms(ctx, frame, pal, cx, cy, R * grow, env.intro, travel.count);
+    drawJourney(ctx, frame, pal, clock, travel, zoom, R * grow, env.intro);
     drawSparks(ctx, frame, pal, cx, cy, R * grow, env.intro);
     if (frame.preset.text && frame.params.showText !== false) drawTitle(ctx, frame, pal, wide ? W * 0.68 : W / 2, wide ? H * 0.3 : s.y - 30 * scale, scale, env.text);
     if (wide) drawLyrics(ctx, frame, pal, W * 0.68, H * 0.52, W * 0.42, scale, env.text);

@@ -45,7 +45,8 @@ export class Player {
     node.start(0, start);
     node.onended = () => {
       if (this.node !== node) return;
-      this.offset = this.time;
+      // Played to the end: the position is the end itself, so the next play knows to start over.
+      this.offset = node.buffer?.duration ?? this.time;
       this.node = null;
       this.onEnded?.();
     };

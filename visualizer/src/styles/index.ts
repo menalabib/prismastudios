@@ -13,7 +13,7 @@ import { verse } from "./verse";
 import { vinyl } from "./vinyl";
 import { water } from "./water";
 
-export const STYLES: Style[] = [prism, vinyl, pool, dunes, water, bloom, andalus, aurora, signal, inkStyle, resonance, verse, portrait];
+export const STYLES: Style[] = [prism, vinyl, pool, dunes, water, bloom, verse, portrait, resonance, inkStyle, signal, aurora, andalus];
 
 export function getStyle(id: string): Style {
   return STYLES.find((s) => s.id === id) ?? prism;

@@ -516,7 +516,7 @@ function togglePlay(): void {
     const t = player.time;
     const sectioned = step === "studio" && state.preset !== "youtube";
     const from = sectioned && (t < range.start - 0.05 || t >= range.end - 0.05) ? range.start : t;
-    player.play(t >= state.track.duration - 0.05 ? 0 : from, playRate());
+    player.play(t >= state.track.duration - 0.25 ? 0 : from, playRate());
   }
   updatePlayButton();
 }

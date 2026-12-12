@@ -1,6 +1,6 @@
 import { ARABIC_FONT, ease } from "../brand";
 import type { ActiveLyric, Frame, Style } from "../types";
-import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, type Clock, drawScale } from "./common";
+import { ARABIC, LYRIC_FONT, TAU, clamp, drive, musicClock, displayFont, drawFinish, envelope, isBacking, prng, recentKicks, spring, type Clock, drawScale } from "./common";
 import { chosenPalette, makeCanvas, mixRGB, paletteParams, rgba, type Palette, type RGB } from "./palette";
 
 type Canvas = ReturnType<typeof makeCanvas>;
@@ -57,9 +57,15 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
   acc.fill(0);
   const spec = f.echo;
   const usable = spec.length * 0.8;
-  const flare = Number.isFinite(f.sinceBeat) ? Math.exp(-f.sinceBeat / 0.5) : 0;
-  const lift = (0.7 + 0.55 * f.energy) * (1 + 0.25 * flare);
-  const mids = drive(frame).mids;
+  const d0 = drive(frame);
+  // Each kick drum sends a surge through the aurora: the curtains flare and stretch upward,
+  // a band of light climbs them, and their folds shake and settle.
+  const kicks = recentKicks(frame, 1.6);
+  let surge = 0;
+  for (const k of kicks) surge += k.strength * clamp(k.age / 0.04) * Math.exp(-k.age / 0.45);
+  surge = Math.min(1.4, surge);
+  // The sustained low end makes them taller and folds them deeper.
+  const lift = (0.6 + 0.5 * f.energy + 0.35 * d0.bass) * (1 + 0.4 * surge);
   const s = (w: number) => clock.t * clock.speed(w);
   const wide = W > H;
   // Choruses carry the crowns into further colours of the palette.
@@ -71,35 +77,29 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
     { base: wide ? 0.42 : 0.36, height: 0.22, c0: pal.accents[3 % n], c1: crown(1), phase: 2.1 },
     { base: wide ? 0.6 : 0.56, height: 0.18, c0: pal.accents[5 % n] ?? pal.accents[0], c1: crown(0), phase: 4.2 },
   ];
-  // Pulses of light that race along the curtains on the last two beats, each from its own side.
-  const pulses: { at: number; s: number }[] = [];
-  if (f.beatIndex >= 0 && Number.isFinite(f.sinceBeat)) {
-    const interval = f.beatPhase > 0.02 ? f.sinceBeat / f.beatPhase : 0.6;
-    for (let k = 0; k < 2; k++) {
-      const age = f.sinceBeat + k * interval;
-      if (age > 1.2) break;
-      const fromLeft = (f.beatIndex - k) % 2 === 0;
-      const run = ease(age / 1.2) * 1.3 - 0.15;
-      pulses.push({ at: fromLeft ? run : 1 - run, s: (1 - age / 1.2) * (0.8 + drive(frame).bass) });
-    }
-  }
   for (const c of curtains) {
     for (let x = 0; x < gw; x++) {
       const u = x / gw;
       // The hem waves slowly; the music lifts it, mirrored from the middle so bass sits at the centre.
       const m = Math.abs(u - 0.5) * 2;
       const v = spec[Math.min(spec.length - 1, Math.floor(m * usable))];
-      const sway = 1 + 1.2 * mids;
-      const hem = c.base + 0.05 * sway * Math.sin(u * 5.1 + s(0.09) + c.phase) + 0.025 * sway * Math.sin(u * 13.7 - s(0.14) + c.phase * 2);
+      const fold = 1 + 1.3 * d0.bass;
+      let shake = 0;
+      for (const [ki, k] of kicks.entries()) shake += k.strength * spring(k.age, 1.6, 0.5) * Math.sin(u * (7 + ki * 3) + c.phase + ki);
+      const hem = c.base + 0.05 * fold * Math.sin(u * 5.1 + s(0.09) + c.phase) + 0.025 * fold * Math.sin(u * 13.7 - s(0.14) + c.phase * 2) + 0.03 * shake - 0.035 * d0.bass;
       const height = c.height * (0.35 + 0.9 * v) * lift;
-      let rays = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(u * 61 + s(0.8) + c.phase)) * (0.6 + 0.4 * Math.sin(u * 23 - s(0.5)));
-      for (const p of pulses) rays *= 1 + 1.6 * p.s * Math.exp(-(((u - p.at) / 0.07) ** 2));
+      // Fine rays shimmer faster with the highs.
+      const rays = (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(u * 61 + s(0.8) + c.phase)) * (0.6 + 0.4 * Math.sin(u * 23 - s(0.5)))) * (1 + 0.25 * surge);
       const hemY = hem * gh, top = (hem - height) * gh, ceiling = (hem - height * 1.6) * gh;
       const y0 = Math.max(0, Math.floor(ceiling)), y1 = Math.min(gh - 1, Math.ceil(hemY + gh * 0.02));
       for (let y = y0; y <= y1; y++) {
         const d = (hemY - y) / Math.max(1, hemY - top); // 0 at the hem, 1 at the crown
         // Bright at the hem, fading through the crown to nothing, so no column ends abruptly.
-        const k = d >= 0 ? Math.exp(-d * 2.6) * rays * clamp(d * 14 + 0.35) * clamp((1.6 - d) / 0.6) : Math.exp(d * 40) * 0.35;
+        let k = d >= 0 ? Math.exp(-d * 2.6) * rays * clamp(d * 14 + 0.35) * clamp((1.6 - d) / 0.6) : Math.exp(d * 40) * 0.35;
+        for (const kick of kicks) {
+          const climb = kick.age * 1.6;
+          if (climb < 1.8 && d >= 0) k *= 1 + 1.0 * kick.strength * Math.exp(-(((d - climb) / 0.14) ** 2)) * (1 - climb / 1.8);
+        }
         if (k < 0.01) continue;
         const col = mixRGB(c.c0, c.c1, clamp(d * 1.2));
         const i = (y * gw + x) * 3;
@@ -135,16 +135,20 @@ function drawAurora(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
 function drawMeteors(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, env: number): void {
   const highs = drive(frame).highs;
   const { width: W, height: H } = frame;
-  const t = frame.preset.loop ? frame.local : frame.t;
-  const slot = 0.55;
+  const loop = frame.preset.loop;
+  const t = loop ? frame.local : frame.t;
+  // In a loop the slots divide it evenly and wrap, so a meteor crossing the seam carries on.
+  const slots = loop ? Math.max(1, Math.round(frame.duration / 0.55)) : 0;
+  const slot = loop ? frame.duration / slots : 0.55;
   ctx.save();
   ctx.globalCompositeOperation = "lighter";
   ctx.lineCap = "round";
   for (let k = 0; k < 3; k++) {
-    const id = Math.floor(t / slot) - k;
+    const n = Math.floor(t / slot) - k;
+    const id = loop ? ((n % slots) + slots) % slots : n;
     const rand = prng(id * 977 + 13);
     if (rand() > 0.12 + 0.55 * highs) continue;
-    const age = (t - id * slot) / 0.7;
+    const age = (t - n * slot) / 0.7;
     if (age < 0 || age > 1) continue;
     const x0 = W * (0.15 + rand() * 0.9), y0 = H * (0.05 + rand() * 0.3);
     const ang = Math.PI * (0.72 + rand() * 0.12), len = W * (0.18 + rand() * 0.2);
@@ -306,7 +310,7 @@ function drawLyrics(ctx: CanvasRenderingContext2D, frame: Frame, pal: Palette, c
 export const aurora: Style = {
   id: "aurora",
   name: "Aurora",
-  description: "Northern lights over a starry sky: curtains of light lifted by the music, flaring on the beat, with lyrics that glow like starlight.",
+  description: "Northern lights over a lake: curtains swelling with the bass and surging up on every kick drum, with lyrics that glow like starlight.",
   usesArt: false,
   params: [
     ...paletteParams(0),

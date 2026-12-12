@@ -144,3 +144,35 @@ export function drawScale(ctx: CanvasRenderingContext2D): number {
   const m = ctx.getTransform();
   return Math.max(0.25, Math.min(1, Math.hypot(m.a, m.b)));
 }
+
+/** A kick drum heard a moment ago: how long ago, and how hard it hit. */
+export interface RecentKick { age: number; strength: number }
+
+/**
+ * The kicks within the last window seconds, newest first. In a loop, kicks wrap round the
+ * loop, so the motion they start carries over the seam.
+ */
+export function recentKicks(frame: Frame, window: number): RecentKick[] {
+  const kicks = frame.track.kicks;
+  const out: RecentKick[] = [];
+  if (frame.preset.loop) {
+    const { start, end } = frame.range, d = frame.duration;
+    for (const k of kicks) {
+      if (k.time < start || k.time >= end) continue;
+      const age = (((frame.local - (k.time - start)) % d) + d) % d;
+      if (age < window) out.push({ age, strength: k.strength });
+    }
+    return out.sort((a, b) => a.age - b.age);
+  }
+  for (let i = frame.features.kickIndex; i >= 0; i--) {
+    const age = frame.t - kicks[i].time;
+    if (age >= window) break;
+    out.push({ age, strength: kicks[i].strength });
+  }
+  return out;
+}
+
+/** A damped spring's swing after a shove: starts at 0, overshoots, and settles. */
+export function spring(age: number, hz: number, settle: number): number {
+  return Math.exp(-age / settle) * Math.sin(TAU * hz * age);
+}

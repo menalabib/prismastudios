@@ -3,6 +3,7 @@ import { estimateTempo, OnsetDetector, pickOnsets, trackBeats } from "./beats";
 import { hann, RealFFT } from "./fft";
 import { analyzeHarmony } from "./harmony";
 import { detectKicks } from "./kicks";
+import { STEM_BINS, STEM_MAX_HZ, STEM_MIN_HZ, energyMap, separateStems } from "./stems";
 import { attackRelease } from "./smooth";
 
 export const FFT_SIZE = 2048;
@@ -186,6 +187,8 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
     for (let b = 0; b < BAND_COUNT; b++) if (f >= BAND_EDGES[b] && f < BAND_EDGES[b + 1]) bandOf[k] = b;
   }
   const map = spectrumMap(bins, sampleRate);
+  const stemMap = energyMap(STEM_BINS, sampleRate, FFT_SIZE, STEM_MIN_HZ, STEM_MAX_HZ);
+  const hopStem = new Float32Array(hops * STEM_BINS);
 
   const hopBands = new Float32Array(hops * BAND_COUNT);
   const hopSpec = new Float32Array(hops * bins);
@@ -209,6 +212,11 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
     for (let k = 0; k < nk; k++) {
       const b = bandOf[k];
       if (b >= 0) hopBands[bb + b] += power[k];
+    }
+    for (let b = 0; b < STEM_BINS; b++) {
+      let p = 0;
+      for (let j = stemMap.start[b]; j < stemMap.start[b + 1]; j++) p += power[stemMap.idx[j]] * stemMap.w[j];
+      hopStem[h * STEM_BINS + b] = Math.sqrt(p);
     }
     const sb = h * bins;
     for (let b = 0; b < bins; b++) {
@@ -296,5 +304,6 @@ export function analyze(samples: Float32Array, sampleRate: number, opts: Analyze
     chroma: harmony.chroma,
     chords: harmony.chords,
     kicks: detectKicks(lowPower(hopBands, hops), hopSec),
+    stems: separateStems(hopStem, hops, hopSec),
   };
 }

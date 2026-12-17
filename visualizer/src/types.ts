@@ -18,6 +18,15 @@ export interface FeatureTrack {
   chroma: Float32Array;        // frameCount * 12: how strongly each note (C = 0) sounds, 0..1, smoothed
   chords: Chord[];             // in time order, the first at 0
   kicks: Kick[];               // kick-drum hits, in time order
+  stems: Stems;                // the song estimated as three tracks
+}
+
+/** The song estimated as three tracks, each a 0..1 loudness per analysis hop. */
+export interface Stems {
+  rate: number;          // hops per second
+  voice: Float32Array;   // what moves in the mids: the voice and lead
+  music: Float32Array;   // what is held: bass and chords
+  drums: Float32Array;   // the hits
 }
 
 /** A kick-drum hit. */

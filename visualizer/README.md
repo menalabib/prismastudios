@@ -40,6 +40,7 @@ Then open http://localhost:5179 in Chrome.
      - **Ink** — ink swirling through water, with a new drop of colour on each beat; lyrics condense out of smoke and dissolve back into it.
      - **Resonance** — sand on a vibrating plate, shaken into a new Chladni figure by each chord; lyrics are poured in sand as they're sung.
      - **Verse** — each lyric line set as its own full-frame poster, words landing as they're sung. Best with lyrics.
+     - **Tracks** — the song pulled apart into voice, instruments and drums, scrolling past a playhead like a studio session, with a record-shaped progress ring and the lyrics set large on a poster above. The three tracks are estimated from the mix (hits, what moves in the mids, what is held), so they follow the music but aren't a perfect separation.
      - **Portrait** — the song paints itself in flowing strokes that stay; the video ends on the finished painting, hung with its label, and Export can save it as a PNG.
 
    Skipping the art step leaves only the second group available.

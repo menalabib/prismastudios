@@ -728,7 +728,7 @@ function renderPresets(): void {
 
 function renderStyles(): void {
   const sel = $<HTMLSelectElement>("#style");
-  sel.replaceChildren(...STYLE_GROUPS.map((group) => {
+  sel.replaceChildren(...orderedGroups().map((group) => {
     const og = document.createElement("optgroup");
     og.label = group.art ? (state.cover ? group.title : `${group.title} — needs album art`) : group.title;
     for (const st of STYLES.filter((x) => x.usesArt === group.art)) {
@@ -1223,11 +1223,16 @@ const STYLE_GROUPS: { art: boolean; title: string; note: string }[] = [
   { art: false, title: "Built from the music alone", note: "No artwork needed: these come from the song itself." },
 ];
 
+/** The style groups in the order to show them: without art, the groups that don't need it come first. */
+function orderedGroups(): typeof STYLE_GROUPS {
+  return state.cover ? STYLE_GROUPS : [...STYLE_GROUPS].sort((a, b) => Number(a.art) - Number(b.art));
+}
+
 function buildStyleCards(): void {
   const box = $("#style-cards");
   cardCanvases.length = 0;
   let i = 0;
-  box.replaceChildren(...STYLE_GROUPS.map((group) => {
+  box.replaceChildren(...orderedGroups().map((group) => {
     const section = document.createElement("section");
     section.className = "style-group";
     const styles = STYLES.filter((st) => st.usesArt === group.art);
